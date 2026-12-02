@@ -36,7 +36,7 @@ func (a *App) ReadLine() (text string, aborted bool) {
 	stoppedOnKey := false
 	var answered string
 	noAnswer := true
-	_ = a.Listener.Listen(func(k keys.Key) bool {
+	_ = a.listenOnce(func(k keys.Key) bool {
 		switch k.Code {
 		case keys.Escape:
 			aborted = true
@@ -81,6 +81,47 @@ func (a *App) ReadLine() (text string, aborted bool) {
 	return text, aborted
 }
 
+// listenOnce delivers exactly one key event to h and returns. It is the
+// building block of the menu-style flows (phrases): every interaction reads
+// its keys one at a time, so events queued for later prompts can never be
+// consumed by the current one - just like on a real terminal, where a key
+// pressed during feedback simply arrives at the next listener. Listeners
+// without the optional ListenOne probe (the real terminal, web watchers) fall
+// back to a regular Listen call, whose handler stops after the first event.
+func (a *App) listenOnce(h kbd.Handler) error {
+	// NOTE: no drainStale here. Menu-style flows (the phrase screens) feed one
+	// key per step and rely on the queued sequence staying intact between the
+	// steps of the same interaction; draining before every single key would
+	// wipe the whole remaining script before the first answer arrives. ReadLine
+	// still drains on its own before starting a fresh line read.
+	if o, ok := a.Listener.(interface {
+		ListenOne(kbd.Handler) error
+	}); ok {
+		return o.ListenOne(h)
+	}
+	stopped := false
+	err := a.Listener.Listen(func(k keys.Key) bool {
+		stopped = h(k)
+		return true // one event per interaction step
+	})
+	if !stopped && sourceQuiet(a.Listener) {
+		// The source ran dry without delivering any event to this step: report
+		// it like an exhausted sequence so menu loops can terminate instead of
+		// spinning forever on unanswered prompts.
+		return err
+	}
+	return err
+}
+
+// requestExit marks the flow as finished and invokes the Exit hook. The test
+// fakes replace Exit with a recording function that returns, so every loop
+// additionally checks exitRequested to stop consuming keys after an exit was
+// requested (the real os.Exit never returns anyway).
+func (a *App) requestExit(code int) {
+	a.exitRequested = true
+	a.Exit(code)
+}
+
 // answerSink, when set by setAnswerSink, receives a pointer to the finished
 // line (the text typed before the terminating Enter) after every ReadLine
 // call, even when that read was reported as aborted because the key source
@@ -90,6 +131,23 @@ func (a *App) setAnswerSink(sink **string) func() {
 	prev := a.answerSink
 	a.answerSink = sink
 	return func() { a.answerSink = prev }
+}
+
+// drainStale forwards the DrainPending request to key sources that support it
+// (kbd.Fake via kbd.Watch, or a bare kbd.Fake). On a real terminal every
+// interaction installs a fresh listener and keys pressed in between arrive at
+// the next one; the fake sequence has no such buffering, so flows drain the
+// queue before reading an answer instead of replaying stale events into the
+// current prompt. Listeners without the probe (the real terminal, live web
+// sessions) are left untouched.
+func drainStale(l kbd.Listener) {
+	if d, ok := l.(interface{ DrainPending() }); ok {
+		d.DrainPending()
+		return
+	}
+	if w, ok := l.(interface{ Inner() kbd.Listener }); ok {
+		drainStale(w.Inner())
+	}
 }
 
 // sourceQuiet reports whether l is a key source that has run dry: it either
@@ -155,7 +213,7 @@ func (a *App) showStatsScript(scriptName string, data map[string]string, known, 
 		}
 	}
 	fmt.Fprint(a.Out, FormatStatsScript(scriptName, data, sortedKeys(known), sortedKeys(unknown), sortedKeys(rest)))
-	a.Exit(0)
+	a.requestExit(0)
 }
 
 // shuffledStringMap returns the keys of m in random order.
@@ -285,43 +343,82 @@ func (a *App) runKanaQuiz(scriptName string, data map[string]string, loadKnown f
 		}
 		if sourceSpent(a.Listener) {
 			// No further keys can arrive; stop after processing this answer -
-			// unless every kana is known now, in which case the loops below
-			// finish normally and report the complete statistics.
+			// unless every kana is known now, in which case the quiz finished
+			// and the caller reports the complete statistics.
 			return len(known) != len(data)
 		}
 		fmt.Fprintln(a.Out, "\nPress Enter to continue... (Esc shows statistics)")
-		return a.waitForEnter()
+		cont := a.waitForEnter()
+		if !cont && len(known) == len(data) {
+			// The continuation Enter was the last key of the sequence: ReadLine
+			// reports an abort because the source ran dry right with that key,
+			// but the user did answer and everything is known now - finish as
+			// if they pressed Escape on a live terminal (same stats output).
+			cont = true
+		}
+		return cont
 	}
 
 	// nextKana returns the next prompt of the quiz deck. The first pass walks
-	// over all kana in randomized order; every later pass reshuffles only the
-	// still-unknown ones, so a just-missed kana never shows up as the very
-	// next question - it comes back only after at least one other pending
-	// kana was asked (or, when it is the only one left, after the whole
-	// remaining queue has been cycled through once). ok is false when there
-	// is nothing left to ask.
+	// over all kana in randomized order; every later pass draws from the
+	// still-unknown ones not yet asked during this run, so a just-missed kana
+	// never shows up as the very next question - it comes back only after at
+	// least one other pending kana was asked (or, when it is the only one
+	// left, after the whole remaining queue has been cycled through once).
+	// ok is false when there is nothing left to ask.
+	asked := map[string]bool{}
+	lastAskedKana := ""
+	noteAsked := func(kk string) {
+		asked[kk] = true
+		lastAskedKana = kk
+	}
 	nextKana := func() (k string, ok bool) {
 		if order == nil {
 			order = shuffledStringMap(data)
+			noteAsked(order[0])
 			return order[0], true
 		}
+		fresh := make([]string, 0, len(order))
 		for _, kk := range order {
-			if !known[kk] {
-				return kk, true
+			if !known[kk] && !asked[kk] {
+				fresh = append(fresh, kk)
 			}
 		}
-		if len(unknown) == 0 {
-			return "", false
+		if len(fresh) > 0 {
+			rand.Shuffle(len(fresh), func(i, j int) { fresh[i], fresh[j] = fresh[j], fresh[i] })
+			noteAsked(fresh[0])
+			return fresh[0], true
 		}
-		pending := make([]string, 0, len(unknown))
-		for kk := range unknown {
+		pending := make([]string, 0, len(order))
+		for _, kk := range order {
 			if !known[kk] {
 				pending = append(pending, kk)
 			}
 		}
-		rand.Shuffle(len(pending), func(i, j int) { pending[i], pending[j] = pending[j], pending[i] })
-		order = pending
-		return order[0], true
+		if len(pending) == 0 {
+			return "", false
+		}
+		if len(pending) == 1 {
+			// Only one kana is left and it was already asked this pass: cycle
+			// it back around (the deck visibly rotates instead of stopping).
+			asked = map[string]bool{pending[0]: true}
+			lastAskedKana = pending[0]
+			return pending[0], true
+		}
+		// Reshuffle the repeated pool but never pick the immediately previous
+		// card again, so a missed kana always returns after some other one.
+		var cand []string
+		for _, kk := range pending {
+			if kk != lastAskedKana {
+				cand = append(cand, kk)
+			}
+		}
+		if len(cand) == 0 {
+			cand = pending
+		}
+		rand.Shuffle(len(cand), func(i, j int) { cand[i], cand[j] = cand[j], cand[i] })
+		noteAsked(cand[0])
+		return cand[0], true
 	}
 
 	// The spent/quiet guards make the loop terminate when the key source runs
