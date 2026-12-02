@@ -132,6 +132,12 @@ type Session struct {
 	// schedule is built once per session).
 	hiraLevels, kataLevels []*data.Level
 	phraseTable            map[string]string
+	// askedTracks which keys were already shown during the current quiz run.
+	// The rotation prefers not-yet-asked material first and only cycles back
+	// to previously shown items once everything else is exhausted; that is
+	// what keeps a just-missed sign from returning as the very next card
+	// (it was asked, the others were not).
+	askedTrack map[string]bool
 	// retryPool tracks the kana and phrases answered incorrectly during the
 	// current run. A just-missed item must never come back as the very next
 	// question: it stays in the pool but is excluded from the immediate
@@ -143,6 +149,48 @@ type Session struct {
 	// same prompt twice in a row, so a missed item cannot pop up again
 	// immediately with the "difficult material" badge.
 	lastAsked string
+}
+
+// trackKey marks a kana/phrase key as already shown in the current run.
+func (s *Session) trackKey(k string) {
+	if s.askedTrack == nil {
+		s.askedTrack = map[string]bool{}
+	}
+	s.askedTrack[k] = true
+}
+
+// pickQuizKey chooses the next quiz prompt out of a candidate pool:
+//   - exclude (the just-answered key) is always dropped first;
+//   - candidates never shown in this run are preferred over ones already
+//     asked, so the deck visibly rotates through fresh material;
+//   - within the preferred group the order is shuffled;
+//   - when only the excluded key remains, ok is false and the caller ends
+//     the rotation instead of repeating the card immediately.
+func (s *Session) pickQuizKey(pool []string, exclude string) (k string, ok bool) {
+	cand := make([]string, 0, len(pool))
+	fresh := make([]string, 0, len(pool))
+	for _, key := range pool {
+		if key == exclude {
+			continue
+		}
+		cand = append(cand, key)
+		if !s.askedTrack[key] {
+			fresh = append(fresh, key)
+		}
+	}
+	if len(fresh) > 0 {
+		cand = fresh
+	}
+	if len(cand) == 1 && cand[0] == s.lastAsked && exclude != "" {
+		// Only the previous card is left besides the excluded one: end the
+		// rotation rather than showing the same prompt twice in a row.
+		return "", false
+	}
+	if len(cand) == 0 {
+		return "", false
+	}
+	rand.Shuffle(len(cand), func(i, j int) { cand[i], cand[j] = cand[j], cand[i] })
+	return cand[0], true
 }
 
 // NewSession wires an app.App around the given connection. It is separated
@@ -181,6 +229,8 @@ func NewSession(c conn, h *hub) *Session {
 	}
 	s.phraseTable = data.AllPhrases()
 	s.retryPool = map[string]bool{}
+	s.askedTrack = map[string]bool{}
+	s.lastAsked = ""
 
 	if h != nil {
 		h.register(s)
@@ -789,6 +839,9 @@ func knownIntersection(known map[string]bool, table map[string]string) int {
 func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 	p := s.app.LoadProgress()
 	known := s.knownSet(sc.table, *sc.knownField(&p))
+	// A fresh run always starts with an empty rotation: the retry pool is
+	// session state ("missed during the current run"), so a kana flagged as
+	// difficult in an earlier run must never carry its badge over to a new one.
 	s.retryPool = map[string]bool{}
 	s.lastAsked = ""
 	if len(known) >= len(sc.table) {
