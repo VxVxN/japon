@@ -180,7 +180,9 @@ func (a *App) RunLearningHiragana(data map[string]string) {
 	a.runKanaQuiz("hiragana", data,
 		func() []string { return a.LoadProgress().KnownHiragana },
 		func(list []string) error {
-			return a.SaveProgress(ProgressData{KnownHiragana: list})
+			p := a.LoadProgress()
+			p.KnownHiragana = list
+			return a.SaveProgress(p)
 		})
 }
 

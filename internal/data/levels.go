@@ -39,54 +39,59 @@ type Level struct {
 // previously learned rows:
 //
 //	1 = row 1, 2 = row 2, 3 = repeat(1+2), 4 = row 3, 5 = row 4,
-//	6 = repeat(3+4), 7 = repeat(all learned), 8 = row 5, ...
+//	6 = repeat(4+5), 7 = repeat(1+2+4+5), 8 = row 5, ...
 //
 // A row whose voiced (dakuten/handakuten) kana exist in the table is taught
 // together with them, so the ga-/za-/da-/ba-/pa- signs join their base rows.
+//
+// The ha-row carries fifteen signs once ば/ぱ join は/ひ/ふ/へ/ほ, which is too
+// much for one study step, so such a row takes two consecutive levels — the
+// first twelve signs, then the rest — and its block skips the pair-repetition
+// because the following consolidation repeats both halves anyway:
+//
+//	9 = は-row part 1/2, 10 = は-row part 2/2, 11 = repeat(rows 1..6), ...
+//
+// The schedule always ends with a final consolidation over every row of the
+// table, so even single-sign trailing rows like ん/ン get repeated at the end.
 func Levels(table map[string]string) []*Level {
-	return levelsFor(table, isKatakanaSet(table))
+	return ScriptLevels(table, isKatakanaSet(table))
 }
 
-// levelsFor builds the schedule against a script table using the *hiragana*
-// row layout. The caller's isKatakanaSet heuristic is unreliable for partial
-// tables (a katakana subset made only of basic kana like ア/イ/ウ contains no
+// levelsFor builds the schedule against a script table using the row layout of
+// the requested script. The caller's isKatakanaSet heuristic is unreliable for
+// partial tables (a katakana subset made only of basic kana like ア/イ/ウ
+// contains no
 // dakuten signs at all and would be mistaken for hiragana), so the web layer
 // passes the layout explicitly while keeping its own table as the source of
 // readings.
 func levelsFor(table map[string]string, katakana bool) []*Level {
-	nums := make([][]string, len(baseRows))
+	// fullRows keeps the untouched row geometry (base signs plus their voiced
+	// series); steps tracks what is still left to teach, so a row that is too
+	// large for one study step can be consumed by two consecutive levels
+	// without dropping any kana.
+	fullRows := make([][]string, len(baseRows))
 	for i, row := range baseRows {
-		base := row
-		if katakana {
-			base = toKatakanaRow(row)
-		}
-		nums[i] = append(nums[i], base...)
-		nums[i] = append(nums[i], voicedOf(base, katakana)...)
+		fullRows[i] = rowKana(row, katakana)
+	}
+	steps := make([][]string, len(fullRows))
+	for i, r := range fullRows {
+		steps[i] = append([]string{}, r...)
 	}
 
 	var levels []*Level
-	introduced := map[int]bool{} // rows already taught by an earlier level
-	next := func(rows []int, review bool) {
-		seen := map[int]bool{}
+
+	// add appends one level covering the given rows. parts lists the exact kana
+	// each row contributes (a split row passes only its current slice), names
+	// holds the row display names used for the label, and review tells a
+	// repetition level apart from one that introduces new signs.
+	add := func(rows []int, parts [][]string, names []string, review bool) {
 		kana := map[string]string{}
 		newKana := map[string]string{}
-		var names []string
-		fresh := false
-		for _, idx := range rows {
-			if seen[idx] {
-				continue
-			}
-			seen[idx] = true
-			names = append(names, strings.Join(rowDisplay(idx-1, katakana), ""))
-			isNew := !introduced[idx]
-			if isNew {
-				introduced[idx] = true
-			}
-			fresh = fresh || isNew
-			for _, k := range nums[idx-1] {
+		for _, part := range parts {
+			for _, k := range part {
 				if r, ok := table[k]; ok {
 					kana[k] = r
-					if isNew {
+					if !review {
 						newKana[k] = r
 					}
 				}
@@ -94,78 +99,207 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 		}
 		n := len(levels) + 1
 		label := itoa(n) + " \u00b7 "
-		if !review && len(seen) == 1 {
-			label += names[0]
-		} else {
+		switch {
+		case review:
 			label += "\u043f\u043e\u0432\u0442\u043e\u0440\u0435\u043d\u0438\u0435"
+			newKana = nil
+		default:
+			label += strings.Join(names, " + ")
 		}
-		if !fresh {
+		if len(newKana) == 0 {
 			newKana = nil
 		}
 		levels = append(levels, &Level{Number: n, Label: label, Rows: rows, Review: review, Kana: kana, NewKana: newKana})
 	}
 
-	// The syllabary rows are consumed one per level, grouped into blocks of two
-	// new rows. Every block is closed by a repetition over its own two rows and,
-	// from the second block on, by a consolidation over all rows learned so far:
+	// teach consumes up to maxRowSize remaining kana of row i (0-based) as one
+	// study level and reports whether the row is fully taught afterwards.
+	teach := func(i int) bool {
+		part := steps[i]
+		if len(part) > maxRowSize {
+			part = part[:maxRowSize]
+		}
+		steps[i] = steps[i][len(part):]
+		name := strings.Join(rowDisplay(i, katakana), "")
+		if len(steps[i]) > 0 {
+			// Only the first half of the row fits into this step.
+			name += " \u00b7 \u0447\u0430\u0441\u0442\u044c 1/2"
+		} else if len(part) < len(fullRows[i]) {
+			name += " \u00b7 \u0447\u0430\u0441\u0442\u044c 2/2"
+		}
+		add([]int{i + 1}, [][]string{part}, []string{name}, false)
+		return len(steps[i]) == 0
+	}
+
+	// repeat builds a review level over the given rows, always using their
+	// complete geometry so nothing learned earlier gets lost.
+	repeat := func(rows []int) {
+		parts := make([][]string, 0, len(rows))
+		names := make([]string, 0, len(rows))
+		for _, idx := range rows {
+			parts = append(parts, fullRows[idx-1])
+		}
+		add(rows, parts, names, true)
+	}
+
+	// Rows are consumed in blocks of two; every block is closed by a repetition
+	// of its own rows and, from the second block on, by a consolidation over
+	// everything learned so far:
 	//
 	//	1=row1, 2=row2, 3=repeat(1+2), 4=row3, 5=row4, 6=repeat(3+4),
-	//	7=repeat(1..4), 8=row5, 9=row6, 10=repeat(5+6), 11=repeat(1..6), ...
+	//	7=repeat(1..4), 8=row5, ...
+	//
+	// The ha-row carries fifteen signs once ば/ぱ join は/ひ/ふ/へ/ほ, which is too
+	// much for a single study step, so such a row takes two consecutive levels
+	// and its block skips the pair-repetition: the next consolidation repeats
+	// both halves anyway.
+	learned := []int{}
 	for i := 0; i < len(baseRows); {
-		remaining := len(baseRows) - i
-		if remaining >= 2 {
-			next([]int{i + 1}, false)
-			next([]int{i + 2}, false)
-			next([]int{i + 1, i + 2}, true)
+		if len(baseRows)-i >= 2 {
+			big := len(fullRows[i+1]) > maxRowSize
+			teach(i)
+			for done := teach(i + 1); !done; done = teach(i + 1) {
+			}
+			learned = append(learned, i+1, i+2)
+			if !big {
+				repeat([]int{i + 1, i + 2})
+			}
 			if i > 0 {
-				all := make([]int, i+2)
-				for j := range all {
-					all[j] = j + 1
-				}
-				next(all, true)
+				repeat(append([]int{}, learned...))
 			}
 			i += 2
 			continue
 		}
-		next([]int{i + 1}, false)
+		for done := teach(i); !done; done = teach(i) {
+		}
+		learned = append(learned, i+1)
 		i++
 	}
+	// Final consolidation over everything: the trailing odd rows (ら/わ/ん) are
+	// only taught one per level, so a closing repeat ties them together and
+	// guarantees even single-sign rows like ん appear in a review.
+	repeat(append([]int{}, learned...))
 	return levels
 }
 
-// voicedOf returns the voiced (dakuten) and semi-voiced (handakuten) kana
-// belonging to a base row, written in the same script as the table (hiragana
-// or katakana). Two rows need special handling:
-//
-//   - The "ha" series shifts by one extra position in Unicode because は+1 is
-//     the standalone voiced sound mark ゛ (U+309B), not a syllable: the real
-//     kana are ば = は+4 and ぱ = は+5. The remaining four signs of the row
-//     take their dakuten at the usual +1.
-//   - Only ぷ/プ has a handakuten form beyond the ha row; it sits right after
-//     the regular dakuten counterpart of ふ/フ, at base+2.
-//
-// Every other sign takes its dakuten at base+1.
-func voicedOf(row []string, katakana bool) []string {
-	var out []string
-	for _, h := range row {
-		r := []rune(h)[0]
-		dakuten := r + 1
-		handakuten := rune(0)
-		switch r {
-		case '\u306f', '\u30cf': // は / ハ
-			// The sound mark ゛/゜ occupies the +1 slot, so the whole
-			// ba/pa series sits four and five positions further out.
-			dakuten = r + 4    // ば (U+3070) / バ (U+30D0)
-			handakuten = r + 5 // ぱ (U+3071) / パ (U+30D1)
-		case '\u3075', '\u30d5': // ふ / フ
-			handakuten = r + 2 // ぷ (U+3077) / プ (U+30D7)
+// maxRowSize is how many kana a single study level introduces at most. Rows
+// whose voiced series push them past this limit are split across two
+// consecutive levels (see levelsFor).
+const maxRowSize = 12
+
+// rowKana lists every kana of one base row in learning order: the plain signs,
+// then their dakuten counterparts, then the handakuten ones. It is the single
+// source of truth for the row geometry used by the level schedule, the study
+// cards and the quiz pools.
+func rowKana(row []string, katakana bool) []string {
+	base := row
+	if katakana {
+		base = toKatakanaRow(row)
+	}
+	out := append([]string{}, base...)
+	var handakuten []string
+	for _, h := range base {
+		d, hp := voicedPair(h)
+		if d != "" {
+			out = append(out, d)
 		}
-		out = append(out, string(dakuten))
-		if handakuten != 0 {
-			out = append(out, string(handakuten))
+		if hp != "" {
+			handakuten = append(handakuten, hp)
 		}
 	}
-	return out
+	return append(out, handakuten...)
+}
+
+// voicedPair returns the dakuten and handakuten kana of one base sign, or an
+// empty string when a voiced form does not exist. Most rows only take dakuten:
+// か→が, さ→ざ, た→だ, は→ば (and は additionally takes the handakuten ぱ).
+// The mapping follows the code-point layout of the kana block, where each
+// plain sign sits at base+1 from its voiced counterpart — except ふ, whose
+// voiced pair lives three and four points away because of gaps in the chart.
+func voicedPair(h string) (dakuten, handakuten string) {
+	switch h {
+	case "か":
+		return "が", ""
+	case "き":
+		return "ぎ", ""
+	case "く":
+		return "ぐ", ""
+	case "け":
+		return "げ", ""
+	case "こ":
+		return "ご", ""
+	case "さ":
+		return "ざ", ""
+	case "し":
+		return "じ", ""
+	case "す":
+		return "ず", ""
+	case "せ":
+		return "ぜ", ""
+	case "そ":
+		return "ぞ", ""
+	case "た":
+		return "だ", ""
+	case "ち":
+		return "ぢ", ""
+	case "つ":
+		return "づ", ""
+	case "て":
+		return "で", ""
+	case "と":
+		return "ど", ""
+	case "は":
+		return "ば", "ぱ"
+	case "ひ":
+		return "び", "ぴ"
+	case "ふ":
+		return "ぶ", "ぷ"
+	case "へ":
+		return "べ", "ぺ"
+	case "ほ":
+		return "ぼ", "ぽ"
+	case "\u30ab":
+		return "\u30ac", ""
+	case "\u30ad":
+		return "\u30ae", ""
+	case "\u30af":
+		return "\u30b0", ""
+	case "\u30b1":
+		return "\u30b2", ""
+	case "\u30b3":
+		return "\u30b4", ""
+	case "\u30b5":
+		return "\u30b6", ""
+	case "\u30b7":
+		return "\u30b8", ""
+	case "\u30b9":
+		return "\u30ba", ""
+	case "\u30bb":
+		return "\u30bc", ""
+	case "\u30bd":
+		return "\u30be", ""
+	case "\u30bf":
+		return "\u30c0", ""
+	case "\u30c1":
+		return "\u30c2", ""
+	case "\u30c4":
+		return "\u30c5", ""
+	case "\u30c6":
+		return "\u30c7", ""
+	case "\u30c8":
+		return "\u30c9", ""
+	case "\u30cf":
+		return "\u30d0", "\u30d1"
+	case "\u30d2":
+		return "\u30d3", "\u30d4"
+	case "\u30d5":
+		return "\u30d6", "\u30d7"
+	case "\u30d8":
+		return "\u30d9", "\u30da"
+	case "\u30db":
+		return "\u30dc", "\u30dd"
+	}
+	return "", ""
 }
 
 // itoa is a tiny strconv.Itoa replacement to keep imports minimal.
@@ -221,12 +355,7 @@ func ScriptLevels(table map[string]string, katakanaLayout bool) []*Level {
 func KanaOrder(katakana bool) []string {
 	var out []string
 	for _, row := range baseRows {
-		base := row
-		if katakana {
-			base = toKatakanaRow(row)
-		}
-		out = append(out, base...)
-		out = append(out, voicedOf(base, katakana)...)
+		out = append(out, rowKana(row, katakana)...)
 	}
 	return out
 }

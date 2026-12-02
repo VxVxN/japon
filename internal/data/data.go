@@ -111,13 +111,16 @@ func KanaTable(script map[string]string) [][][2]string {
 	return rows
 }
 
-// isKatakanaSet reports whether the map contains katakana keys.
+// isKatakanaSet reports whether the map contains katakana keys. Only the first
+// non-empty key is inspected: both kana tables are homogeneous, and checking a
+// single sign avoids misclassifying mixed or partial subsets.
 func isKatakanaSet(m map[string]string) bool {
 	for k := range m {
-		if k != "" && []rune(k)[0] >= 0x30A1 && []rune(k)[0] <= 0x30F6 {
-			return true
+		if k == "" {
+			continue
 		}
-		return false
+		r := []rune(k)[0]
+		return r >= 0x30A1 && r <= 0x30FA
 	}
 	return false
 }

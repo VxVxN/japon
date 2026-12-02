@@ -21,6 +21,47 @@ type ProgressData struct {
 	// already confirmed they can translate. They are skipped in later runs of
 	// the phrases flow.
 	KnownPhrases []string `json:"known_phrases"`
+	// CompletedLevelsHiragana / CompletedLevelsKatakana list the numbers of
+	// exercise levels the user has finished in the level-based kana courses.
+	// A level counts as completed once every kana it covers is known, so the
+	// flags are derived from progress but stored explicitly to drive the
+	// level map (unlocked / available / done).
+	CompletedLevelsHiragana []int `json:"completed_levels_hiragana,omitempty"`
+	CompletedLevelsKatakana []int `json:"completed_levels_katakana,omitempty"`
+}
+
+// completedField returns the pointer to the completed-level list of one script
+// ("hiragana" or "katakana"), mirroring how knownField works for kana lists.
+func (p *ProgressData) completedField(script string) *[]int {
+	if script == "katakana" {
+		return &p.CompletedLevelsKatakana
+	}
+	return &p.CompletedLevelsHiragana
+}
+
+// intSet converts a list to a set.
+func intSet(list []int) map[int]bool {
+	out := make(map[int]bool, len(list))
+	for _, n := range list {
+		out[n] = true
+	}
+	return out
+}
+
+// MarkLevelCompleted records that the given exercise level of a script was
+// finished. Duplicate entries are ignored.
+func (p *ProgressData) MarkLevelCompleted(script string, level int) {
+	f := p.completedField(script)
+	if intSet(*f)[level] {
+		return
+	}
+	*f = append(*f, level)
+}
+
+// LevelCompleted reports whether the given exercise level of a script was
+// marked as completed earlier.
+func (p ProgressData) LevelCompleted(script string, level int) bool {
+	return intSet(*p.completedField(script))[level]
 }
 
 // progressDir returns the directory used to store the progress file. Tests
