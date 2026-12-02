@@ -90,6 +90,20 @@ func (f *Fake) IsExhausted() bool { return f.DrainedMidRead }
 // unanswered questions.
 func (f *Fake) HasPendingKeys() bool { return len(f.Keys) > 0 }
 
+// DrainPending consumes and records every queued key without delivering it to
+// a handler. Interactive flows call it right before reading an answer so that
+// stale events left in the queue from a previous interaction (e.g. the Enter
+// that continued an earlier feedback screen) cannot be mistaken for the keys
+// of the current prompt.
+func (f *Fake) DrainPending() {
+	if len(f.Keys) == 0 {
+		return
+	}
+	f.Consumed = append(f.Consumed, f.Keys...)
+	f.Keys = nil
+	f.Exhausted = true
+}
+
 // RuneKey builds a key event for a typed character exactly like the real
 // keyboard listener does (KeyCode == keys.RuneKey plus the produced rune).
 func RuneKey(r rune) keys.Key {
@@ -225,4 +239,13 @@ func (w *watcher) HasPendingKeys() bool {
 		return p.HasPendingKeys()
 	}
 	return true
+}
+
+// DrainPending forwards the drain request to the wrapped listener when it
+// supports one (kbd.Fake). Listeners without the probe (the real terminal,
+// live web sessions) keep their stream untouched.
+func (w *watcher) DrainPending() {
+	if d, ok := w.inner.(interface{ DrainPending() }); ok {
+		d.DrainPending()
+	}
 }

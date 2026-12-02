@@ -48,7 +48,11 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 		_ = a.SaveProgress(p)
 	}
 
-	// Ask only about phrases that are still unknown, in random order.
+	// Ask only about phrases that are still unknown. The queue is rebuilt
+	// after every decision (see the loop below), so a phrase just marked as
+	// "I can't translate" cannot be re-asked as the very next card: it stays
+	// in the rotation but returns only after at least one other pending
+	// phrase was shown.
 	remaining := func() []string {
 		out := make([]string, 0, len(phrases))
 		for k := range phrases {
@@ -60,9 +64,72 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 		return out
 	}
 
+	showPhrase := func(k string) bool { // returns true if the flow should stop
+		value := phrases[k]
+		printedTranslation := false
+		fmt.Fprintln(a.Out, k)
+		fmt.Fprintln(a.Out)
+		a.printLearningPhrasesMenu()
+
+		stillListening := true
+		skipPhrase := false
+		_ = a.Listener.Listen(func(key keys.Key) bool {
+			if !stillListening {
+				// The user chose to leave this flow; stop consuming further keys.
+				return true
+			}
+			switch key.String() {
+			case "0":
+				a.Exit(0)
+				stillListening = false
+				return true
+			case "1":
+				markKnown(k)
+				a.Clean()
+				skipPhrase = true
+				return true
+			case "2":
+				// Show the translation but keep the menu in place.
+				if !printedTranslation {
+					fmt.Fprintf(a.Out, "%s - %s\n", k, value)
+					printedTranslation = true
+				}
+				return false
+			case "3":
+				a.Clean()
+				skipPhrase = true
+				return true
+			case "4":
+				a.NavigateTo(DestMainMenu)
+				stillListening = false
+				return true
+			default:
+				if key.Code == keys.Escape {
+					a.Exit(0)
+					stillListening = false
+					return true
+				}
+				a.Clean()
+				printedTranslation = false
+				a.printLearningPhrasesMenu()
+				return false
+			}
+		})
+		if !stillListening {
+			return true
+		}
+		if skipPhrase {
+			return false
+		}
+		fmt.Fprintln(a.Out)
+		// The key source ran dry without an explicit choice on this phrase:
+		// end the flow instead of spinning forever on unanswered menus.
+		return sourceSpent(a.Listener)
+	}
+
 	rounds := 0
+	queue := remaining()
 	for {
-		queue := remaining()
 		if len(queue) == 0 {
 			if rounds == 0 {
 				a.Clean()
@@ -79,64 +146,37 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 			return
 		}
 
-		for _, k := range queue {
-			value := phrases[k]
-			printedTranslation := false
-			fmt.Fprintln(a.Out, k)
-			fmt.Fprintln(a.Out)
-			a.printLearningPhrasesMenu()
-
-			stillListening := true
-			skipPhrase := false
-			_ = a.Listener.Listen(func(key keys.Key) bool {
-				if !stillListening {
-					// The user chose to leave this flow; stop consuming further keys.
-					return true
-				}
-				switch key.String() {
-				case "0":
-					a.Exit(0)
-					stillListening = false
-					return true
-				case "1":
-					markKnown(k)
-					a.Clean()
-					skipPhrase = true
-					return true
-				case "2":
-					// Show the translation but keep the menu in place.
-					if !printedTranslation {
-						fmt.Fprintf(a.Out, "%s - %s\n", k, value)
-						printedTranslation = true
-					}
-					return false
-				case "3":
-					a.Clean()
-					skipPhrase = true
-					return true
-				case "4":
-					a.NavigateTo(DestMainMenu)
-					stillListening = false
-					return true
-				default:
-					if key.Code == keys.Escape {
-						a.Exit(0)
-						stillListening = false
-						return true
-					}
-					a.Clean()
-					printedTranslation = false
-					a.printLearningPhrasesMenu()
-					return false
-				}
-			})
-			if !stillListening {
-				return
-			}
-			if skipPhrase {
+		for idx, k := range queue {
+			if known[k] {
+				// Learned meanwhile (e.g. confirmed on an earlier screen of
+				// this pass): skip it silently.
 				continue
 			}
-			fmt.Fprintln(a.Out)
+			if showPhrase(k) {
+				return
+			}
+			// Rebuild the queue from the phrases that are still unknown,
+			// keeping the not-yet-shown tail of the current pass in front so
+			// fresh material always precedes the missed phrases, and never
+			// putting the just-skipped phrase back as the next card.
+			if len(known) < len(phrases) {
+				tail := make([]string, 0, len(queue))
+				for _, kk := range queue[idx+1:] {
+					if !known[kk] {
+						tail = append(tail, kk)
+					}
+				}
+				fresh := make([]string, 0, len(phrases))
+				for _, kk := range remaining() {
+					if kk != k {
+						fresh = append(fresh, kk)
+					}
+				}
+				queue = append(tail, fresh...)
+			} else {
+				queue = nil
+			}
+			break
 		}
 		rounds++
 		// Unknown phrases are re-asked (reshuffled) until everything is known.
