@@ -113,9 +113,18 @@ type Session struct {
 	// Interaction state. All fields below are guarded by actMu and only
 	// touched from DeliverAction (the websocket read-loop goroutine).
 	actMu        sync.Mutex
-	awaiting     string // one of awaitNone / awaitAnswer / awaitFeedback / awaitConfirm
+	awaiting     string // one of awaitNone / awaitAnswer / awaitFeedback / awaitConfirm / awaitStudy
 	prompt       string // current question prompt (kana symbol / phrase key)
 	pendingReset *resetTarget
+
+	// Level-based kana course state (see levelsFor / startLevel).
+	levelScr      *scriptSpec  // script of the running level course
+	levelNo       int          // current level number (0 = no level active)
+	levelKana     []string     // pending quiz pool of the level (unknown kana)
+	levelAll      map[string]bool // every kana the level covers
+	levelDoneFlag bool         // level completion was already persisted
+	studyCards    []string     // study-phase card order (kana keys)
+	studyIdx      int          // currently shown study card (0-based)
 
 	hiraScr, kataScr scriptSpec
 	phraseTable      map[string]string
@@ -292,7 +301,12 @@ const (
 	awaitAnswer   = "answer"   // waiting for a quiz answer
 	awaitFeedback = "feedback" // showing the answer result, waiting for continue
 	awaitConfirm  = "confirm"  // waiting for a yes/no confirmation
+	awaitStudy    = "study"    // level study phase: browsing cards before the quiz
 )
+
+// levelPrefix marks a select action that starts a concrete exercise level
+// (value: "level:hiragana:3").
+const levelPrefix = "level:"
 
 // stopQuiz clears any pending interaction state before switching views.
 func (s *Session) stopQuiz() {
@@ -304,11 +318,24 @@ func (s *Session) stopQuiz() {
 	// "Этот материал был сложным" card right after an error screen.
 	s.retryPool = map[string]bool{}
 	s.lastAsked = ""
+	// The level course is bound to one screen at a time; leaving any view
+	// abandons the running level (its already-known kana stay persisted).
+	s.levelScr = nil
+	s.levelNo = 0
+	s.levelKana = nil
+	s.levelAll = nil
+	s.levelDoneFlag = false
+	s.studyCards = nil
+	s.studyIdx = 0
 }
 
 // ---------- select handling ----------
 
 func (s *Session) handleSelect(dest string) bool {
+	// "level:<script>:<n>" starts one concrete exercise level of a script.
+	if strings.HasPrefix(dest, levelPrefix) {
+		return s.selectLevel(strings.TrimPrefix(dest, levelPrefix))
+	}
 	switch dest {
 	case app.DestMainMenu:
 		s.stopQuiz()
@@ -318,13 +345,13 @@ func (s *Session) handleSelect(dest string) bool {
 	case app.DestPhrases:
 		return s.startPhrases()
 	case app.DestHiragana:
-		return s.startKanaQuiz(&s.hiraScr)
+		return s.showLevels(&s.hiraScr)
 	case app.DestKatakana:
-		return s.startKanaQuiz(&s.kataScr)
+		return s.showLevels(&s.kataScr)
 	case app.DestResetHiragana:
-		return s.startReset("Хирагана", "все выученные знаки будут снова заданы.", &s.hiraScr)
+		return s.startReset("Хирагана", "все выученные знаки и пройденные уровни будут сброшены.", &s.hiraScr)
 	case app.DestResetKatakana:
-		return s.startReset("Катакана", "все выученные знаки будут снова заданы.", &s.kataScr)
+		return s.startReset("Катакана", "все выученные знаки и пройденные уровни будут сброшены.", &s.kataScr)
 	case app.DestResetPhrases:
 		return s.startReset("Фразы", "все выученные фразы будут снова показаны.", nil)
 	default:
@@ -342,6 +369,354 @@ func (s *Session) closeWithGoodbye() bool {
 	}})
 	s.Close()
 	return ok == nil
+}
+
+// ---------- kana levels ----------
+
+// scriptLevels returns the exercise level schedule of one script. The result
+// is cached per session because the underlying tables are static and building
+// the schedule on every state push would be wasteful.
+func (s *Session) scriptLevels(sc *scriptSpec) []*data.Level {
+	if sc.name == "katakana" {
+		if s.kataLevels == nil {
+			s.kataLevels = data.ScriptLevels(sc.table, true)
+		}
+		return s.kataLevels
+	}
+	if s.hiraLevels == nil {
+		s.hiraLevels = data.ScriptLevels(sc.table, false)
+	}
+	return s.hiraLevels
+}
+
+// showLevels renders the level picker of a script section.
+func (s *Session) showLevels(sc *scriptSpec) bool {
+	s.stopQuiz()
+	p := s.app.LoadProgress()
+	known := s.knownSet(sc.table, *sc.knownField(&p))
+	levels := s.scriptLevels(sc)
+	list := make([]LevelCard, 0, len(levels))
+	for _, l := range levels {
+		k := 0
+		for kk := range l.Kana {
+			if known[kk] {
+				k++
+			}
+		}
+		completed := k >= len(l.Kana) || p.LevelCompleted(sc.name, l.Number)
+		// A level unlocks when everything before it is completed; the first
+		// level is always open. Completed levels stay replayable.
+		locked := !completed && l.Number > 1
+		if locked {
+			prev := levels[l.Number-2]
+			pk := 0
+			for kk := range prev.Kana {
+				if known[kk] {
+					pk++
+				}
+			}
+			if pk >= len(prev.Kana) || p.LevelCompleted(sc.name, prev.Number) {
+				locked = false
+			}
+		}
+		newCount := 0
+		if l.NewKana != nil {
+			for kk := range l.NewKana {
+				if !known[kk] {
+					newCount++
+				}
+			}
+		}
+		list = append(list, LevelCard{
+			Number:   l.Number,
+			Label:    l.Label,
+			Review:   l.Review,
+			NewCount: newCount,
+			Known:    k,
+			Total:    len(l.Kana),
+			Locked:   locked,
+			Done:     completed,
+		})
+	}
+	return s.sendState(&State{
+		View:     ViewLevels,
+		Title:    "Уровни · " + sc.title,
+		Subtitle: "Сначала изучите знаки уровня, затем найдите нужное чтение",
+		Levels:   &LevelList{Section: sc.name, Levels: list},
+	})
+}
+
+// selectLevel parses "hiragana:3" and starts that level (study phase first).
+func (s *Session) selectLevel(arg string) bool {
+	parts := strings.SplitN(arg, ":", 2)
+	if len(parts) != 2 {
+		return s.sendState(s.menuState())
+	}
+	var sc *scriptSpec
+	switch parts[0] {
+	case "hiragana":
+		sc = &s.hiraScr
+	case "katakana":
+		sc = &s.kataScr
+	default:
+		return s.sendState(s.menuState())
+	}
+	n, err := strconv.Atoi(parts[1])
+	if err != nil || n < 1 {
+		return s.showLevels(sc)
+	}
+	levels := s.scriptLevels(sc)
+	if n > len(levels) {
+		return s.showLevels(sc)
+	}
+	// Enforce the unlock rule server-side as well, so a stale client cannot
+	// jump ahead of the schedule.
+	p := s.app.LoadProgress()
+	known := s.knownSet(sc.table, *sc.knownField(&p))
+	if n > 1 && !s.levelUnlocked(sc, levels, known, p, n) {
+		return s.showLevels(sc)
+	}
+	s.startLevel(sc, levels[n-1], known)
+	return s.sendStudyState()
+}
+
+// levelUnlocked reports whether level n (1-based) may be started: its
+// immediate predecessor must be completed (all its kana known or explicitly
+// marked done in the progress).
+func (s *Session) levelUnlocked(sc *scriptSpec, levels []*data.Level, known map[string]bool, p app.ProgressData, n int) bool {
+	if n <= 1 {
+		return true
+	}
+	prev := levels[n-2]
+	for kk := range prev.Kana {
+		if !known[kk] {
+			return p.LevelCompleted(sc.name, prev.Number)
+		}
+	}
+	return true
+}
+
+// startLevel prepares the study phase of a level: every covered kana becomes
+// a card (new ones flagged), then the user browses them before the quiz.
+func (s *Session) startLevel(sc *scriptSpec, l *data.Level, known map[string]bool) {
+	s.retryPool = map[string]bool{}
+	s.lastAsked = ""
+	s.levelScr = sc
+	s.levelNo = l.Number
+	s.levelAll = map[string]bool{}
+	for kk := range l.Kana {
+		s.levelAll[kk] = true
+	}
+	s.levelDoneFlag = false
+	// Cards follow the gojuon learning order; previously known kana come last
+	// so the fresh material sits at the front of the study deck.
+	fresh, rest := []string{}, []string{}
+	for _, kk := range data.OrderKana(l.Kana, sc.name == "katakana") {
+		if known[kk] {
+			rest = append(rest, kk)
+		} else {
+			fresh = append(fresh, kk)
+		}
+	}
+	s.studyCards = append(fresh, rest...)
+	s.studyIdx = 0
+	s.awaiting = awaitStudy
+}
+
+// sendStudyState renders the current study card. When the whole script is
+// already learned the deck can be empty — then skip straight to the level
+// completion screen instead of showing an empty study view.
+func (s *Session) sendStudyState() bool {
+	sc := s.levelScr
+	if sc == nil {
+		return s.sendState(s.menuState())
+	}
+	if len(s.studyCards) == 0 {
+		return s.finishLevel(nil)
+	}
+	if s.studyIdx >= len(s.studyCards) {
+		s.studyIdx = len(s.studyCards) - 1
+	}
+	p := s.app.LoadProgress()
+	known := s.knownSet(sc.table, *sc.knownField(&p))
+	cards := make([]StudyCard, 0, len(s.studyCards))
+	for _, kk := range s.studyCards {
+		cards = append(cards, StudyCard{Symbol: kk, Reading: sc.table[kk], IsNew: !known[kk]})
+	}
+	s.awaiting = awaitStudy
+	return s.sendState(&State{
+		View:  ViewStudy,
+		Title: sc.title,
+		Study: &StudyInfo{
+			Section:    sc.name,
+			Level:      s.levelNo,
+			LevelLabel: fmt.Sprintf("Уровень %d · знак %d из %d", s.levelNo, s.studyIdx+1, len(s.studyCards)),
+			Cards:      cards,
+			Index:      s.studyIdx,
+		},
+	})
+}
+
+// handleStudyAction processes navigation inside the study phase: next/prev
+// card, jumping to the quiz, or leaving back to the level list.
+func (s *Session) handleStudyAction(value string) bool {
+	switch value {
+	case "next":
+		if s.studyIdx+1 < len(s.studyCards) {
+			s.studyIdx++
+			return s.sendStudyState()
+		}
+		return s.beginLevelQuiz()
+	case "prev":
+		if s.studyIdx > 0 {
+			s.studyIdx--
+			return s.sendStudyState()
+		}
+		return s.sendStudyState()
+	case "quiz":
+		return s.beginLevelQuiz()
+	case "levels":
+		sc := s.levelScr
+		s.stopQuiz()
+		if sc == nil {
+			return s.sendState(s.menuState())
+		}
+		return s.showLevels(sc)
+	}
+	return s.sendStudyState()
+}
+
+// beginLevelQuiz transitions from the study phase to the quiz: the pending
+// pool is every level kana that is not known yet. A fully known level ends
+// immediately with the completion screen.
+func (s *Session) beginLevelQuiz() bool {
+	sc := s.levelScr
+	p := s.app.LoadProgress()
+	known := s.knownSet(sc.table, *sc.knownField(&p))
+	pool := make([]string, 0, len(s.levelAll))
+	for _, kk := range data.OrderKana(mapFromSet(s.levelAll), sc.name == "katakana") {
+		if !known[kk] {
+			pool = append(pool, kk)
+		}
+	}
+	if len(pool) == 0 {
+		return s.finishLevel(known)
+	}
+	s.levelKana = pool
+	return s.askNextLevelKana("")
+}
+
+// mapFromSet converts a kana set to a reading-less map usable with
+// data.OrderKana (the values are ignored by the ordering).
+func mapFromSet(set map[string]bool) map[string]string {
+	out := make(map[string]string, len(set))
+	for k := range set {
+		out[k] = ""
+	}
+	return out
+}
+
+// askNextLevelKana shows the next quiz question of the running level. The
+// just-missed kana (exclude) never comes back as the immediate next card;
+// when it is the only pending one left, the rotation ends with the results
+// screen instead (it stays unknown, so the level is not completed).
+func (s *Session) askNextLevelKana(exclude string) bool {
+	sc := s.levelScr
+	p := s.app.LoadProgress()
+	known := s.knownSet(sc.table, *sc.knownField(&p))
+	pool := make([]string, 0, len(s.levelKana))
+	for _, kk := range s.levelKana {
+		if !known[kk] {
+			pool = append(pool, kk)
+		}
+	}
+	if exclude != "" {
+		pool = withoutKeys(pool, exclude)
+	}
+	if s.lastAsked != "" && len(pool) > 1 {
+		pool = withoutKeys(pool, s.lastAsked)
+	}
+	if len(pool) == 0 {
+		return s.finishLevel(known)
+	}
+	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+	k := pool[0]
+	s.prompt = k
+	s.lastAsked = k
+	s.awaiting = awaitAnswer
+	hint := fmt.Sprintf("Уровень %d · осталось %d из %d", s.levelNo, len(poolOfUnknown(s.levelKana, known)), len(s.levelAll))
+	return s.sendState(&State{
+		View:  ViewQuiz,
+		Title: sc.title,
+		Quiz: &Quiz{
+			Kind:    "kana",
+			Prompt:  k,
+			Input:   true,
+			Retry:   s.retryPool[k],
+			Section: sc.name,
+			Hint:    hint,
+			Table:   kanaTable(sc.table),
+		},
+	})
+}
+
+func poolOfUnknown(pool []string, known map[string]bool) int {
+	n := 0
+	for _, k := range pool {
+		if !known[k] {
+			n++
+		}
+	}
+	return n
+}
+
+// finishLevel ends the level run. When every covered kana is known the level
+// is marked completed in the progress; otherwise the missed signs simply stay
+// unknown and the level can be retried. Either way the user sees the level
+// results with actions to continue to the next level or return to the list.
+func (s *Session) finishLevel(preloadedKnown map[string]bool) bool {
+	sc := s.levelScr
+	if sc == nil {
+		return s.sendState(s.menuState())
+	}
+	p := s.app.LoadProgress()
+	known := preloadedKnown
+	if known == nil {
+		known = s.knownSet(sc.table, *sc.knownField(&p))
+	}
+	allKnown := true
+	for kk := range s.levelAll {
+		if !known[kk] {
+			allKnown = false
+			break
+		}
+	}
+	levelNo := s.levelNo
+	levels := s.scriptLevels(sc)
+	if allKnown && !s.levelDoneFlag {
+		p = s.app.LoadProgress()
+		p.markLevelCompleted(sc.name, levelNo)
+		if err := s.app.SaveProgress(p); err != nil {
+			log.Printf("web: save progress: %v", err)
+		}
+		s.levelDoneFlag = true
+	}
+	nextOpen := false
+	if levelNo < len(levels) {
+		p := s.app.LoadProgress()
+		nextOpen = s.levelUnlocked(sc, levels, known, p, levelNo+1)
+	}
+	s.stopQuiz()
+	title := fmt.Sprintf("Уровень %d · %s", levelNo, sc.title)
+	msg := "Не все знаки уровня пока выучены — повторите уровень ещё раз."
+	if allKnown {
+		msg = "Все знаки уровня выучены! Уровень пройден."
+	}
+	return s.sendState(&State{
+		View:  ViewDone,
+		Title: title,
+		Done:  &DoneInfo{Message: msg, LevelDone: allKnown, NextOpen: nextOpen, Section: sc.name, Level: levelNo},
+	})
 }
 
 // ---------- kana quiz ----------
