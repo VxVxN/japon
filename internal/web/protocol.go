@@ -26,6 +26,8 @@ const (
 // View kinds rendered by the client.
 const (
 	ViewMenu   = "menu"
+	ViewLevels = "levels" // kana level picker
+	ViewStudy  = "study"  // study phase: symbols and readings before the quiz
 	ViewQuiz   = "quiz"
 	ViewStats  = "stats"
 	ViewDone   = "done"
@@ -41,11 +43,47 @@ type State struct {
 	Subtitle string        `json:"subtitle,omitempty"`
 	Menu     []MenuItem    `json:"menu,omitempty"`
 	Resets   []MenuItem    `json:"resets,omitempty"` // compact reset-progress buttons on the main menu
+	Levels   *LevelList    `json:"levels,omitempty"` // level picker of a kana section
+	Study    *StudyInfo    `json:"study,omitempty"`  // study phase: symbols + readings before the quiz
 	Quiz     *Quiz         `json:"quiz,omitempty"`
 	Stats    *Stats        `json:"stats,omitempty"`
 	Done     *DoneInfo     `json:"done,omitempty"`
 	Notice   *NoticeInfo   `json:"notice,omitempty"`
 	Progress *ProgressInfo `json:"progress,omitempty"`
+}
+
+// LevelCard is one exercise level of the kana level picker.
+type LevelCard struct {
+	Number   int    `json:"number"`
+	Label    string `json:"label"`
+	Review   bool   `json:"review,omitempty"`   // repetition of earlier levels
+	NewCount int    `json:"newCount,omitempty"` // kana introduced by this level
+	Known    int    `json:"known"`              // level kana already mastered
+	Total    int    `json:"total"`              // level kana total
+	Locked   bool   `json:"locked,omitempty"`   // an earlier level is not finished yet
+}
+
+// LevelList is the per-script level picker screen.
+type LevelList struct {
+	Section string      `json:"section"` // "hiragana" | "katakana"
+	Levels  []LevelCard `json:"levels"`
+}
+
+// StudyCard is one symbol shown during the study phase.
+type StudyCard struct {
+	Symbol  string `json:"symbol"`
+	Reading string `json:"reading"`
+	IsNew   bool   `json:"isNew,omitempty"` // introduced by the current level
+}
+
+// StudyInfo describes the study phase of a level: the user first looks at
+// every symbol and its reading (with audio), then starts the quiz.
+type StudyInfo struct {
+	Section    string      `json:"section"`
+	Level      int         `json:"level"`
+	LevelLabel string      `json:"levelLabel,omitempty"`
+	Cards      []StudyCard `json:"cards"`
+	Index      int         `json:"index"` // currently shown card (0-based)
 }
 
 // MenuItem is one card of the main menu.

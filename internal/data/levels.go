@@ -44,7 +44,16 @@ type Level struct {
 // A row whose voiced (dakuten/handakuten) kana exist in the table is taught
 // together with them, so the ga-/za-/da-/ba-/pa- signs join their base rows.
 func Levels(table map[string]string) []*Level {
-	katakana := isKatakanaSet(table)
+	return levelsFor(table, isKatakanaSet(table))
+}
+
+// levelsFor builds the schedule against a script table using the *hiragana*
+// row layout. The caller's isKatakanaSet heuristic is unreliable for partial
+// tables (a katakana subset made only of basic kana like ア/イ/ウ contains no
+// dakuten signs at all and would be mistaken for hiragana), so the web layer
+// passes the layout explicitly while keeping its own table as the source of
+// readings.
+func levelsFor(table map[string]string, katakana bool) []*Level {
 	nums := make([][]string, len(baseRows))
 	for i, row := range baseRows {
 		base := row
@@ -144,6 +153,8 @@ func voicedOf(row []string, katakana bool) []string {
 		handakuten := rune(0)
 		switch r {
 		case '\u306f', '\u30cf': // は / ハ
+			// The sound mark ゛/゜ occupies the +1 slot, so the whole
+			// ba/pa series sits four and five positions further out.
 			dakuten = r + 4    // ば (U+3070) / バ (U+30D0)
 			handakuten = r + 5 // ぱ (U+3071) / パ (U+30D1)
 		case '\u3075', '\u30d5': // ふ / フ
@@ -193,6 +204,60 @@ func rowDisplay(i int, katakana bool) []string {
 		return toKatakanaRow(baseRows[i])
 	}
 	return baseRows[i]
+}
+
+// ScriptLevels builds the level schedule for one script table. The layout
+// flag states which script's row geometry to use; it must be passed
+// explicitly because heuristic script detection fails on partial tables
+// (e.g. katakana subsets containing only basic kana).
+func ScriptLevels(table map[string]string, katakanaLayout bool) []*Level {
+	return levelsFor(table, katakanaLayout)
+}
+
+// KanaOrder lists the full syllabary in learning order: every base row
+// followed by its voiced series, ending with ん/ン. It is used to sort study
+// cards and quiz pools so they follow the gojuon sequence instead of raw
+// code-point order (where ば sits before か).
+func KanaOrder(katakana bool) []string {
+	var out []string
+	for _, row := range baseRows {
+		base := row
+		if katakana {
+			base = toKatakanaRow(row)
+		}
+		out = append(out, base...)
+		out = append(out, voicedOf(base, katakana)...)
+	}
+	return out
+}
+
+// OrderKana returns the keys of kana sorted by their position in the
+// syllabary (see KanaOrder); keys unknown to the ordering are appended in
+// code-point order at the end.
+func OrderKana(kana map[string]string, katakana bool) []string {
+	pos := map[string]int{}
+	for i, k := range KanaOrder(katakana) {
+		pos[k] = i
+	}
+	out := make([]string, 0, len(kana))
+	for k := range kana {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		pi, oki := pos[out[i]]
+		pj, okj := pos[out[j]]
+		switch {
+		case oki && okj:
+			return pi < pj
+		case oki:
+			return true
+		case okj:
+			return false
+		default:
+			return out[i] < out[j]
+		}
+	})
+	return out
 }
 
 // SortedKana returns the kana keys sorted by their code points so tables and

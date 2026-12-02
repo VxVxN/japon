@@ -13,8 +13,8 @@ func TestLevelsSchedule(t *testing.T) {
 		{1, 2},       // 3: повторение 1+2
 		{3},          // 4: さ行
 		{4},          // 5: た行
-		{3, 4},       // 6: повторение 4+5
-		{1, 2, 3, 4}, // 7: повторение всего изученного
+		{3, 4},       // 6: повторение 4+5 (уровни 4 и 5)
+		{1, 2, 3, 4}, // 7: повторение всего изученного (уровни 1 2 4 и 5)
 	}
 	if len(ls) < len(wantRows) {
 		t.Fatalf("expected at least %d levels, got %d", len(wantRows), len(ls))
@@ -116,4 +116,43 @@ func TestLevelsLabels(t *testing.T) {
 	if ls[2].Label != "3 · повторение" {
 		t.Errorf("unexpected review label: %q", ls[2].Label)
 	}
+}
+
+// TestOrderKana checks kana are listed in gojuon learning order rather than
+// raw code-point order (where ば U+3070 would sort before か U+304B).
+func TestOrderKana(t *testing.T) {
+kana := map[string]string{"か": "ka", "ば": "ba", "あ": "a", "ぱ": "pa", "が": "ga"}
+got := OrderKana(kana, false)
+want := []string{"あ", "か", "が", "ば", "ぱ"}
+if len(got) != len(want) {
+t.Fatalf("OrderKana returned %v, want %v", got, want)
+}
+for i := range want {
+if got[i] != want[i] {
+t.Fatalf("OrderKana returned %v, want %v", got, want)
+}
+}
+kata := OrderKana(map[string]string{"バ": "ba", "カ": "ka"}, true)
+if len(kata) != 2 || kata[0] != "カ" || kata[1] != "バ" {
+t.Errorf("katakana order wrong: %v", kata)
+}
+}
+
+// TestScriptLevelsPartialTable checks the explicit-layout builder works for
+// partial tables that script heuristics cannot classify (e.g. a katakana
+// subset containing only basic kana).
+func TestScriptLevelsPartialTable(t *testing.T) {
+part := map[string]string{"ア": "a", "イ": "i", "ウ": "u", "エ": "e", "オ": "o",
+"カ": "ka", "キ": "ki", "ク": "ku", "ケ": "ke", "コ": "ko",
+"ガ": "ga", "ギ": "gi", "グ": "gu", "ゲ": "ge", "ゴ": "go"}
+ls := ScriptLevels(part, true)
+if len(ls) < 3 {
+t.Fatalf("expected at least 3 levels, got %d", len(ls))
+}
+if len(ls[0].Kana) != 5 {
+t.Errorf("level 1 should hold exactly ア行, got %d kana", len(ls[0].Kana))
+}
+if _, ok := ls[1].Kana["ガ"]; !ok {
+t.Error("level 2 should include ガ even with a partial table")
+}
 }
