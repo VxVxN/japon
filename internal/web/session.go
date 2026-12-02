@@ -119,13 +119,13 @@ type Session struct {
 	pendingReset *resetTarget
 
 	// Level-based kana course state (see levelsFor / startLevel).
-	levelScr      *scriptSpec  // script of the running level course
-	levelNo       int          // current level number (0 = no level active)
-	levelKana     []string     // pending quiz pool of the level (unknown kana)
+	levelScr      *scriptSpec     // script of the running level course
+	levelNo       int             // current level number (0 = no level active)
+	levelKana     []string        // pending quiz pool of the level (unknown kana)
 	levelAll      map[string]bool // every kana the level covers
-	levelDoneFlag bool         // level completion was already persisted
-	studyCards    []string     // study-phase card order (kana keys)
-	studyIdx      int          // currently shown study card (0-based)
+	levelDoneFlag bool            // level completion was already persisted
+	studyCards    []string        // study-phase card order (kana keys)
+	studyIdx      int             // currently shown study card (0-based)
 
 	hiraScr, kataScr scriptSpec
 	// Cached level schedules of both scripts (the tables are static, so the
@@ -708,16 +708,16 @@ func (s *Session) askNextLevelKana(exclude string) bool {
 	if exclude != "" {
 		pool = withoutKeys(pool, exclude)
 	}
-	if s.lastAsked != "" && len(pool) > 1 {
-		pool = withoutKeys(pool, s.lastAsked)
-	}
 	if len(pool) == 0 {
 		return s.finishLevel(known)
 	}
-	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
-	k := pool[0]
+	k, ok := s.pickQuizKey(pool, exclude)
+	if !ok {
+		return s.finishLevel(known)
+	}
 	s.prompt = k
 	s.lastAsked = k
+	s.trackKey(k)
 	s.awaiting = awaitAnswer
 	hint := fmt.Sprintf("Уровень %d · осталось %d из %d", s.levelNo, poolOfUnknown(s.levelKana, known), len(s.levelAll))
 	return s.sendState(&State{
@@ -848,6 +848,10 @@ func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 	// session state ("missed during the current run"), so a kana flagged as
 	// difficult in an earlier run must never carry its badge over to a new one.
 	s.retryPool = map[string]bool{}
+	// A fresh run also starts with an empty rotation deck: every kana is
+	// "not yet asked" again, so pickQuizKey draws from the full pool and no
+	// stale badge or exclusion leaks across restarts.
+	s.askedTrack = map[string]bool{}
 	s.lastAsked = ""
 	if len(known) >= len(sc.table) {
 		s.stopQuiz()
@@ -873,8 +877,14 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 			pool = append(pool, k)
 		}
 	}
-	retryLeft := retryKeys(pool, s.retryPool, exclude)
-	if len(retryLeft) > 0 {
+	// Within one run the difficult kana (retryPool) are preferred over new
+	// ones — the console-flow behaviour: they come back until known. But a
+	// kana that has not been shown at all in this run always wins: on a
+	// fresh start the whole table is unasked, so the first cards are plain
+	// new material and can never carry the "was difficult" badge.
+	if fresh := withoutTracked(pool, s.askedTrack); len(fresh) > 0 {
+		pool = fresh
+	} else if retryLeft := retryKeys(pool, s.retryPool, exclude); len(retryLeft) > 0 {
 		pool = retryLeft
 	}
 	// Never re-ask the kana the user just missed: move on to a different one
@@ -885,8 +895,9 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 	// next start or a reset, never as the immediate next card.
 	if exclude != "" {
 		pool = withoutKeys(pool, exclude)
-		retryLeft = retryKeys(pool, s.retryPool, exclude)
-		if len(retryLeft) > 0 {
+		if fresh := withoutTracked(pool, s.askedTrack); len(fresh) > 0 {
+			pool = fresh
+		} else if retryLeft := retryKeys(pool, s.retryPool, exclude); len(retryLeft) > 0 {
 			pool = retryLeft
 		} else if len(pool) == 0 {
 			// Only the just-missed kana is left in the retry pool: show it
@@ -894,17 +905,14 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 			return s.showKanaStats(sc, known)
 		}
 	}
-	if s.lastAsked != "" && len(pool) > 1 {
-		pool = withoutKeys(pool, s.lastAsked)
-	}
-	if len(pool) == 0 {
+	k, ok := s.pickQuizKey(pool, exclude)
+	if !ok {
 		return s.showKanaStats(sc, known)
 	}
-	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
-	k := pool[0]
 
 	s.prompt = k
 	s.lastAsked = k
+	s.trackKey(k)
 	s.awaiting = awaitAnswer
 	return s.sendState(&State{
 		View:  ViewQuiz,
@@ -1029,6 +1037,18 @@ func withoutKeys(pool []string, key string) []string {
 	return out
 }
 
+// withoutTracked returns the candidates that have not been shown during the
+// current quiz run yet (the complement of askedTrack), preserving order.
+func withoutTracked(candidates []string, asked map[string]bool) []string {
+	out := make([]string, 0, len(candidates))
+	for _, k := range candidates {
+		if !asked[k] {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // retryKeys returns the keys that were missed earlier in this rotation and
 // are still pending, preserving the order of candidates. The just-answered
 // key (exclude) is never included: after an error the user must see a
@@ -1074,6 +1094,8 @@ func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {
 const phrasePromptPrefix = "phrase:"
 
 func (s *Session) startPhrases() bool {
+	// Fresh run: empty rotation deck and no stale "difficult" exclusions.
+	s.askedTrack = map[string]bool{}
 	s.lastAsked = ""
 	return s.askNextPhrase(nil, "")
 }
@@ -1104,8 +1126,13 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 			retryLeft = append(retryLeft, k)
 		}
 	}
+	// Same rule as the kana quiz: never-shown phrases of this run come first
+	// (a fresh start is always plain new material), only once everything has
+	// been asked does the difficult-phrase pool take over.
 	pool := queue
-	if len(retryLeft) > 0 {
+	if fresh := withoutTracked(queue, s.askedTrack); len(fresh) > 0 {
+		pool = fresh
+	} else if len(retryLeft) > 0 {
 		pool = retryLeft
 	}
 	// Never re-show the phrase the user just marked as unknown: pick another
@@ -1116,10 +1143,8 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 	if exclude != "" {
 		pool = withoutKeys(pool, exclude)
 	}
-	if s.lastAsked != "" && len(pool) > 1 {
-		pool = withoutKeys(pool, s.lastAsked)
-	}
-	if len(pool) == 0 {
+	k, ok := s.pickQuizKey(pool, exclude)
+	if !ok {
 		s.stopQuiz()
 		return s.sendState(&State{
 			View:  ViewDone,
@@ -1127,11 +1152,10 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 			Done:  &DoneInfo{Message: "Оставшиеся сложные фразы вернутся при следующем заходе."},
 		})
 	}
-	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
-	k := pool[0]
 
 	s.prompt = phrasePromptPrefix + k
 	s.lastAsked = k
+	s.trackKey(k)
 	s.awaiting = awaitAnswer
 	return s.sendState(&State{
 		View:  ViewQuiz,
