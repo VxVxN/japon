@@ -317,15 +317,36 @@ body {
 /* ---------- quiz view ---------- */
 
 .quiz-wrap { max-width: 640px; margin: 0 auto; }
-/* Kana exercise with the alphabet table: widen the wrapper and split it into
-   two panels — the current exercise on the left, the full script on the right. */
-.quiz-wrap:has(.quiz-cols) { max-width: 1080px; }
-.quiz-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 22px;
-  align-items: start;
+/* Kana exercise: the user switches between the exercise and the full
+   alphabet table with toggle buttons — only one panel is shown at a time. */
+.quiz-wrap:has(.quiz-tabs) { max-width: 760px; }
+.quiz-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
 }
+.quiz-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, .22);
+  color: var(--dim);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.quiz-tab:hover { color: var(--fg); }
+.quiz-tab.active {
+  color: #1d1503;
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.quiz-tab .icon { width: 16px; height: 16px; }
 .quiz-exercise { min-width: 0; }
 
 .kana-table-panel {
@@ -663,7 +684,6 @@ body {
   .layout { padding: 14px; gap: 14px; }
   .screen { padding: 18px 16px; }
   .kana-hero { height: 150px; }
-  .quiz-cols { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
