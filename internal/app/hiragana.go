@@ -210,7 +210,12 @@ func (a *App) runKanaQuiz(scriptName string, data map[string]string, loadKnown f
 	// re-asked only after every other kana of the current pass was asked, so a
 	// just-missed kana never comes back immediately. The order is randomized so
 	// the quiz does not simply follow the syllabary table.
-	order := shuffledStringMap(data)
+	//
+	// The deck is built lazily (see nextKana): the first pass shuffles all
+	// kana, later passes draw from the still-unknown ones only. Precomputing
+	// the initial shuffle here would make an Escape before the first question
+	// consume keys that were never delivered to any prompt.
+	var order []string
 
 	// quiet reports whether the key source ran dry (e.g. an exhausted fake
 	// listener in tests or a closed web session). When it is true the flows
@@ -288,9 +293,43 @@ func (a *App) runKanaQuiz(scriptName string, data map[string]string, loadKnown f
 		return a.waitForEnter()
 	}
 
-	for _, k := range order {
-		if known[k] {
-			continue
+	// nextKana returns the next prompt of the quiz deck. The first pass walks
+	// over all kana in randomized order; every later pass reshuffles only the
+	// still-unknown ones, so a just-missed kana never shows up as the very
+	// next question - it comes back only after at least one other pending
+	// kana was asked (or, when it is the only one left, after the whole
+	// remaining queue has been cycled through once). ok is false when there
+	// is nothing left to ask.
+	nextKana := func() (k string, ok bool) {
+		if order == nil {
+			order = shuffledStringMap(data)
+			return order[0], true
+		}
+		for _, kk := range order {
+			if !known[kk] {
+				return kk, true
+			}
+		}
+		if len(unknown) == 0 {
+			return "", false
+		}
+		pending := make([]string, 0, len(unknown))
+		for kk := range unknown {
+			if !known[kk] {
+				pending = append(pending, kk)
+			}
+		}
+		rand.Shuffle(len(pending), func(i, j int) { pending[i], pending[j] = pending[j], pending[i] })
+		order = pending
+		return order[0], true
+	}
+
+	// The spent/quiet guards make the loop terminate when the key source runs
+	// dry (closed web session or exhausted fake listener in tests).
+	for {
+		k, ok := nextKana()
+		if !ok {
+			break
 		}
 		if ask(k) {
 			a.showStatsScript(scriptName, data, known, unknown)
@@ -306,35 +345,6 @@ func (a *App) runKanaQuiz(scriptName string, data map[string]string, loadKnown f
 		if quiet() {
 			a.showStatsScript(scriptName, data, known, unknown)
 			return
-		}
-	}
-	// Repeatedly re-ask everything that is still unknown. The kana missed on
-	// the previous pass are shuffled again before being asked, so a just-missed
-	// kana never shows up as the very next question - it comes back only after
-	// at least one other pending kana was asked (or, when it is the only one
-	// left, after the whole remaining queue has been cycled through once). The
-	// spent/quiet guards make the loop terminate when the key source runs dry
-	// (closed web session or exhausted fake listener in tests).
-	for len(unknown) > 0 {
-		pending := make([]string, 0, len(unknown))
-		for _, k := range order {
-			if !known[k] && unknown[k] {
-				pending = append(pending, k)
-			}
-		}
-		rand.Shuffle(len(pending), func(i, j int) { pending[i], pending[j] = pending[j], pending[i] })
-		for _, k := range pending {
-			if known[k] {
-				continue
-			}
-			if ask(k) {
-				a.showStatsScript(scriptName, data, known, unknown)
-				return
-			}
-			if sourceSpent(a.Listener) || quiet() {
-				a.showStatsScript(scriptName, data, known, unknown)
-				return
-			}
 		}
 	}
 	a.showStatsScript(scriptName, data, known, unknown)
