@@ -356,6 +356,22 @@ func (s *Session) knownSet(table map[string]string, list []string) map[string]bo
 	return known
 }
 
+// kanaTable builds the full alphabet view model (gojuon rows of symbol and
+// reading) that is shown next to every kana exercise question, so the user
+// always sees both the whole script and the current task.
+func kanaTable(table map[string]string) []KanaTableRow {
+	raw := data.KanaTable(table)
+	rows := make([]KanaTableRow, 0, len(raw))
+	for _, r := range raw {
+		cells := make([]StatItem, 0, len(r))
+		for _, c := range r {
+			cells = append(cells, StatItem{Symbol: c[0], Reading: c[1]})
+		}
+		rows = append(rows, KanaTableRow{Cells: cells})
+	}
+	return rows
+}
+
 func sortedKeyList(known map[string]bool) []string {
 	out := make([]string, 0, len(known))
 	for k := range known {
@@ -447,6 +463,7 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 			Retry:   s.retryPool[k],
 			Section: sc.name,
 			Hint:    fmt.Sprintf("Уже выучено: %d из %d", knownIntersection(known, sc.table), len(sc.table)),
+			Table:   kanaTable(sc.table),
 		},
 	})
 }
@@ -508,6 +525,7 @@ func (s *Session) handleAnswer(value string) bool {
 		feedback = &State{View: ViewQuiz, Title: sc.title, Quiz: &Quiz{
 			Kind: "kana", Prompt: s.prompt, Translation: sc.table[s.prompt],
 			Hint: "Верно! Отлично!", Input: false, Correct: ptr(true), Section: sc.name,
+			Table: kanaTable(sc.table),
 		}}
 		// Pause on the feedback screen so the user sees the result; the client
 		// shows a "Продолжить" button that sends another "answer" action.
@@ -521,6 +539,7 @@ func (s *Session) handleAnswer(value string) bool {
 	feedback = &State{View: ViewQuiz, Title: sc.title, Quiz: &Quiz{
 		Kind: "kana", Prompt: s.prompt, Translation: sc.table[s.prompt],
 		Hint: wrongAnswerHint(answer), Input: false, Correct: ptr(false), Section: sc.name,
+		Table: kanaTable(sc.table),
 	}}
 	// Pause on the feedback screen so the user sees the correct reading; the
 	// client shows a "Продолжить" button that sends another "answer" action.
