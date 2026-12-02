@@ -36,6 +36,12 @@ func (a *App) ReadLine() (text string, aborted bool) {
 	stoppedOnKey := false
 	var answered string
 	noAnswer := true
+	// A fresh line read starts clean: stale events left in the queue by an
+	// earlier interaction (e.g. the Enter that continued a feedback screen)
+	// must not be mistaken for this line's keys. Only ReadLine drains - the
+	// per-step listenOnce of the menu flows deliberately keeps the queued
+	// script intact between the steps of one interaction.
+	drainStale(a.Listener)
 	_ = a.listenOnce(func(k keys.Key) bool {
 		switch k.Code {
 		case keys.Escape:
