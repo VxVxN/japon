@@ -39,7 +39,7 @@ type Level struct {
 // previously learned rows:
 //
 //	1 = row 1, 2 = row 2, 3 = repeat(1+2), 4 = row 3, 5 = row 4,
-//	6 = repeat(3+4), 7 = repeat(all learned), 8 = row 5, ...
+//	6 = repeat(4+5), 7 = repeat(1+2+4+5), 8 = row 5, ...
 //
 // A row whose voiced (dakuten/handakuten) kana exist in the table is taught
 // together with them, so the ga-/za-/da-/ba-/pa- signs join their base rows.
@@ -50,8 +50,11 @@ type Level struct {
 // because the following consolidation repeats both halves anyway:
 //
 //	9 = は-row part 1/2, 10 = は-row part 2/2, 11 = repeat(rows 1..6), ...
+//
+// The schedule always ends with a final consolidation over every row of the
+// table, so even single-sign trailing rows like ん/ン get repeated at the end.
 func Levels(table map[string]string) []*Level {
-	return levelsFor(table, isKatakanaSet(table))
+	return ScriptLevels(table, isKatakanaSet(table))
 }
 
 // levelsFor builds the schedule against a script table using the row layout of
@@ -172,6 +175,10 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 		learned = append(learned, i+1)
 		i++
 	}
+	// Final consolidation over everything: the trailing odd rows (ら/わ/ん) are
+	// only taught one per level, so a closing repeat ties them together and
+	// guarantees even single-sign rows like ん appear in a review.
+	repeat(append([]int{}, learned...))
 	return levels
 }
 
@@ -203,31 +210,96 @@ func rowKana(row []string, katakana bool) []string {
 	return append(out, handakuten...)
 }
 
-// voicedPair returns the dakuten and handakuten kana of one base sign, or empty
-// strings when the voiced form does not exist. The offsets follow the Unicode
-// layout of the kana block: an ordinary sign takes its dakuten at base+1
-// (か → が), while the ha-row keeps its three series contiguous — ば/ぱ sit
-// right after は — so each of its signs has both a dakuten (+1) and a
-// handakuten (+2) counterpart. The や and わ rows and ん have neither.
+// voicedPair returns the dakuten and handakuten kana of one base sign, or an
+// empty string when a voiced form does not exist. Most rows only take dakuten:
+// か→が, さ→ざ, た→だ, は→ば (and は additionally takes the handakuten ぱ).
+// The mapping follows the code-point layout of the kana block, where each
+// plain sign sits at base+1 from its voiced counterpart — except ふ, whose
+// voiced pair lives three and four points away because of gaps in the chart.
 func voicedPair(h string) (dakuten, handakuten string) {
-	r := []rune(h)[0]
-	switch r {
-	case '\u3084', '\u3086', '\u3088', // や ゆ よ
-		'\u308f', '\u3092', '\u3093', // わ を ん
-		'\u30e4', '\u30e6', '\u30e8', // ヤ ユ ヨ
-		'\u30ef', '\u30f2', '\u30f3': // ワ ヲ ン
-		return "", ""
+	switch h {
+	case "か":
+		return "が", ""
+	case "き":
+		return "ぎ", ""
+	case "く":
+		return "ぐ", ""
+	case "け":
+		return "げ", ""
+	case "こ":
+		return "ご", ""
+	case "さ":
+		return "ざ", ""
+	case "し":
+		return "じ", ""
+	case "す":
+		return "ず", ""
+	case "せ":
+		return "ぜ", ""
+	case "そ":
+		return "ぞ", ""
+	case "た":
+		return "だ", ""
+	case "ち":
+		return "ぢ", ""
+	case "つ":
+		return "づ", ""
+	case "て":
+		return "で", ""
+	case "と":
+		return "ど", ""
+	case "は":
+		return "ば", "ぱ"
+	case "ひ":
+		return "び", "ぴ"
+	case "ふ":
+		return "ぶ", "ぷ"
+	case "へ":
+		return "べ", "ぺ"
+	case "ほ":
+		return "ぼ", "ぽ"
+	case "\u30ab":
+		return "\u30ac", ""
+	case "\u30ad":
+		return "\u30ae", ""
+	case "\u30af":
+		return "\u30b0", ""
+	case "\u30b1":
+		return "\u30b2", ""
+	case "\u30b3":
+		return "\u30b4", ""
+	case "\u30b5":
+		return "\u30b6", ""
+	case "\u30b7":
+		return "\u30b8", ""
+	case "\u30b9":
+		return "\u30ba", ""
+	case "\u30bb":
+		return "\u30bc", ""
+	case "\u30bd":
+		return "\u30be", ""
+	case "\u30bf":
+		return "\u30c0", ""
+	case "\u30c1":
+		return "\u30c2", ""
+	case "\u30c4":
+		return "\u30c5", ""
+	case "\u30c6":
+		return "\u30c7", ""
+	case "\u30c8":
+		return "\u30c9", ""
+	case "\u30cf":
+		return "\u30d0", "\u30d1"
+	case "\u30d2":
+		return "\u30d3", "\u30d4"
+	case "\u30d5":
+		return "\u30d6", "\u30d7"
+	case "\u30d8":
+		return "\u30d9", "\u30da"
+	case "\u30db":
+		return "\u30dc", "\u30dd"
 	}
-	if isHaSeries(r) {
-		return string(r + 1), string(r + 2)
-	}
-	return string(r + 1), ""
-}
-
-// isHaSeries reports whether r belongs to the ha-row (はひふへほ) or its
-// katakana counterpart, whose voiced series run in adjacent code points.
-func isHaSeries(r rune) bool {
-	return (r >= '\u306f' && r <= '\u307b') || (r >= '\u30cf' && r <= '\u30db')
+	return "", ""
 }
 
 // itoa is a tiny strconv.Itoa replacement to keep imports minimal.
