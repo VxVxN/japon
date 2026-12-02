@@ -14,6 +14,7 @@ import (
 	"log"
 	"math/rand"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -127,7 +128,10 @@ type Session struct {
 	studyIdx      int          // currently shown study card (0-based)
 
 	hiraScr, kataScr scriptSpec
-	phraseTable      map[string]string
+	// Cached level schedules of both scripts (the tables are static, so the
+	// schedule is built once per session).
+	hiraLevels, kataLevels []*data.Level
+	phraseTable            map[string]string
 	// retryPool tracks the kana and phrases answered incorrectly during the
 	// current run. A just-missed item must never come back as the very next
 	// question: it stays in the pool but is excluded from the immediate
@@ -305,8 +309,13 @@ const (
 )
 
 // levelPrefix marks a select action that starts a concrete exercise level
-// (value: "level:hiragana:3").
-const levelPrefix = "level:"
+// (value: "level:hiragana:3"). levelsPrefix opens the level map itself
+// ("levels:hiragana"); it is checked before levelPrefix because both share
+// the "level" word.
+const (
+	levelPrefix  = "level:"
+	levelsPrefix = "levels:"
+)
 
 // stopQuiz clears any pending interaction state before switching views.
 func (s *Session) stopQuiz() {
@@ -332,6 +341,17 @@ func (s *Session) stopQuiz() {
 // ---------- select handling ----------
 
 func (s *Session) handleSelect(dest string) bool {
+	// "levels:<script>" opens the level map of a kana section; checked first
+	// because "levels:" also carries the "level:" prefix.
+	if strings.HasPrefix(dest, levelsPrefix) {
+		switch strings.TrimPrefix(dest, levelsPrefix) {
+		case "hiragana":
+			return s.showLevels(&s.hiraScr)
+		case "katakana":
+			return s.showLevels(&s.kataScr)
+		}
+		return s.sendState(s.menuState())
+	}
 	// "level:<script>:<n>" starts one concrete exercise level of a script.
 	if strings.HasPrefix(dest, levelPrefix) {
 		return s.selectLevel(strings.TrimPrefix(dest, levelPrefix))
@@ -345,9 +365,9 @@ func (s *Session) handleSelect(dest string) bool {
 	case app.DestPhrases:
 		return s.startPhrases()
 	case app.DestHiragana:
-		return s.showLevels(&s.hiraScr)
+		return s.startKanaQuiz(&s.hiraScr)
 	case app.DestKatakana:
-		return s.showLevels(&s.kataScr)
+		return s.startKanaQuiz(&s.kataScr)
 	case app.DestResetHiragana:
 		return s.startReset("Хирагана", "все выученные знаки и пройденные уровни будут сброшены.", &s.hiraScr)
 	case app.DestResetKatakana:
@@ -644,7 +664,7 @@ func (s *Session) askNextLevelKana(exclude string) bool {
 	s.prompt = k
 	s.lastAsked = k
 	s.awaiting = awaitAnswer
-	hint := fmt.Sprintf("Уровень %d · осталось %d из %d", s.levelNo, len(poolOfUnknown(s.levelKana, known)), len(s.levelAll))
+	hint := fmt.Sprintf("Уровень %d · осталось %d из %d", s.levelNo, poolOfUnknown(s.levelKana, known), len(s.levelAll))
 	return s.sendState(&State{
 		View:  ViewQuiz,
 		Title: sc.title,
@@ -695,7 +715,7 @@ func (s *Session) finishLevel(preloadedKnown map[string]bool) bool {
 	levels := s.scriptLevels(sc)
 	if allKnown && !s.levelDoneFlag {
 		p = s.app.LoadProgress()
-		p.markLevelCompleted(sc.name, levelNo)
+		p.MarkLevelCompleted(sc.name, levelNo)
 		if err := s.app.SaveProgress(p); err != nil {
 			log.Printf("web: save progress: %v", err)
 		}
@@ -846,6 +866,14 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 func (s *Session) handleAnswer(value string) bool {
 	// The client acknowledged a feedback screen: show the next question.
 	if s.awaiting == awaitFeedback {
+		if s.levelScr != nil {
+			// Level quiz: continue inside the running level rotation.
+			if s.prompt == "" {
+				return s.finishLevel(nil)
+			}
+			exclude := s.prompt
+			return s.askNextLevelKana(exclude)
+		}
 		if s.prompt == "" {
 			return s.handleSelect(app.DestMainMenu)
 		}

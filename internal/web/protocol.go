@@ -61,6 +61,7 @@ type LevelCard struct {
 	Known    int    `json:"known"`              // level kana already mastered
 	Total    int    `json:"total"`              // level kana total
 	Locked   bool   `json:"locked,omitempty"`   // an earlier level is not finished yet
+	Done     bool   `json:"done,omitempty"`     // every level kana is known / level completed
 }
 
 // LevelList is the per-script level picker screen.
@@ -126,10 +127,16 @@ type Stats struct {
 	Rest    []StatItem `json:"rest,omitempty"`
 }
 
-// DoneInfo reports that the whole data set has been learned (or the session
-// ended).
+// DoneInfo reports that a learning run finished: either the whole data set has
+// been learned, the session ended, or one exercise level was completed. The
+// level fields (LevelDone / NextOpen / Section / Level) are only set on the
+// level-course result screen and drive the "next level" action there.
 type DoneInfo struct {
-	Message string `json:"message"`
+	Message   string `json:"message"`
+	LevelDone bool   `json:"levelDone,omitempty"` // the finished level is fully learned
+	NextOpen  bool   `json:"nextOpen,omitempty"`  // the next level may be started now
+	Section   string `json:"section,omitempty"`   // script of the finished level course
+	Level     int    `json:"level,omitempty"`     // number of the finished level
 }
 
 // NoticeInfo is an informational screen (reset confirmation / error).

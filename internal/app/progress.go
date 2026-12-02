@@ -48,9 +48,9 @@ func intSet(list []int) map[int]bool {
 	return out
 }
 
-// markLevelCompleted records that the given exercise level of a script was
+// MarkLevelCompleted records that the given exercise level of a script was
 // finished. Duplicate entries are ignored.
-func (p *ProgressData) markLevelCompleted(script string, level int) {
+func (p *ProgressData) MarkLevelCompleted(script string, level int) {
 	f := p.completedField(script)
 	if intSet(*f)[level] {
 		return
