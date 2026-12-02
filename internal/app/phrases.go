@@ -73,48 +73,59 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 
 		stillListening := true
 		skipPhrase := false
-		_ = a.Listener.Listen(func(key keys.Key) bool {
-			if !stillListening {
-				// The user chose to leave this flow; stop consuming further keys.
-				return true
-			}
-			switch key.String() {
-			case "0":
-				a.Exit(0)
-				stillListening = false
-				return true
-			case "1":
-				markKnown(k)
-				a.Clean()
-				skipPhrase = true
-				return true
-			case "2":
-				// Show the translation but keep the menu in place.
-				if !printedTranslation {
-					fmt.Fprintf(a.Out, "%s - %s\n", k, value)
-					printedTranslation = true
-				}
-				return false
-			case "3":
-				a.Clean()
-				skipPhrase = true
-				return true
-			case "4":
-				a.NavigateTo(DestMainMenu)
-				stillListening = false
-				return true
-			default:
-				if key.Code == keys.Escape {
+		for stillListening {
+			// Read one key per step: events queued for later phrases stay in
+			// the source until their own card is shown (matching the real
+			// terminal, where every menu listens live for the next keypress).
+			done := false
+			_ = a.listenOnce(func(key keys.Key) bool {
+				switch key.String() {
+				case "0":
 					a.Exit(0)
+					done = true
+				case "1":
+					markKnown(k)
+					a.Clean()
+					skipPhrase = true
+					done = true
+				case "2":
+					// Show the translation but keep the menu in place.
+					if !printedTranslation {
+						fmt.Fprintf(a.Out, "%s - %s\n", k, value)
+						printedTranslation = true
+					}
+				case "3":
+					a.Clean()
+					skipPhrase = true
+					done = true
+				case "4":
+					a.NavigateTo(DestMainMenu)
 					stillListening = false
-					return true
+					done = true
+				default:
+					if key.Code == keys.Escape {
+						a.Exit(0)
+						stillListening = false
+						done = true
+					} else {
+						a.Clean()
+						printedTranslation = false
+						a.printLearningPhrasesMenu()
+					}
 				}
-				a.Clean()
-				printedTranslation = false
-				a.printLearningPhrasesMenu()
-				return false
+				return done
+			})
+			if done {
+				break
 			}
-		})
+			if sourceSpent(a.Listener) {
+				// The key source ran dry without an explicit choice on this
+				// phrase: end the flow instead of spinning forever on
+				// unanswered menus.
+				stillListening = false
+				break
+			}
+		}
 		if !stillListening {
 			return true
 		}

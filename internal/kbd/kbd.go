@@ -75,6 +75,24 @@ func (f *Fake) Listen(h Handler) error {
 	return nil
 }
 
+// ListenOne delivers exactly one queued key event to the handler and returns,
+// leaving the rest of the sequence untouched for later interactions. When the
+// queue is empty it marks the source exhausted (DrainedMidRead) so flows can
+// end their interaction instead of looping forever on unanswered prompts.
+func (f *Fake) ListenOne(h Handler) error {
+	f.DrainedMidRead = false
+	if len(f.Keys) == 0 {
+		f.Exhausted = true
+		f.DrainedMidRead = true
+		return nil
+	}
+	k := f.Keys[0]
+	f.Keys = f.Keys[1:]
+	f.Consumed = append(f.Consumed, k)
+	h(k)
+	return nil
+}
+
 // IsExhausted reports whether the most recent Listen call ended because the
 // key sequence ran out mid-interaction, i.e. the interaction never received
 // its terminating key. A read that stopped on a real Enter/Escape leaves this
@@ -222,6 +240,25 @@ func (w *watcher) Listen(h Handler) error {
 		}
 		return h(k)
 	})
+}
+
+// ListenOne forwards the one-event read to the wrapped listener when it
+// supports one (kbd.Fake); otherwise it falls back to a regular Listen whose
+// handler stops after the first delivered key.
+func (w *watcher) ListenOne(h Handler) error {
+	if o, ok := w.inner.(interface {
+		ListenOne(Handler) error
+	}); ok {
+		w.beginListen()
+		defer w.endListen()
+		return o.ListenOne(func(k keys.Key) bool {
+			if w.seen != nil {
+				*w.seen = true
+			}
+			return h(k)
+		})
+	}
+	return w.Listen(func(k keys.Key) bool { h(k); return true })
 }
 
 func (w *watcher) IsExhausted() bool {

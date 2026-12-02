@@ -31,6 +31,11 @@ type App struct {
 	// answerSink, when set via setAnswerSink (see hiragana.go), receives a
 	// pointer to the text of every Enter-terminated line read by ReadLine.
 	answerSink **string
+
+	// exitRequested mirrors the Exit hook: it is set to true right before
+	// a.Exit(...) runs, so flows can stop their loops even though the test
+	// fake for Exit returns instead of terminating the process.
+	exitRequested bool
 }
 
 // New creates an App wired to the real terminal. navigateTo should be set by
