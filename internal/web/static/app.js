@@ -16,6 +16,7 @@
   var ws = null;
   var reconnectDelay = 1000;
   var sessionEnded = false;
+  var lastState = null; // last state pushed by the server, reused for local re-render
 
   // ---------- helpers ----------
 
@@ -125,6 +126,7 @@
   // ---------- rendering ----------
 
   function render(state) {
+    lastState = state;
     screenEl.textContent = "";
     var root = el("div", "view-in");
     screenEl.appendChild(root);
@@ -198,38 +200,74 @@
     }
   }
 
+  // Which pane of the kana screen is shown ("exercise" or "table"), chosen by
+  // the user via toggle buttons. Remembered while the same question is on
+  // screen; a new question resets it to the exercise so training stays the
+  // default flow.
+  var kanaPane = "exercise";
+  var kanaPanePrompt = null;
+
   function renderQuiz(root, quiz) {
     if (!quiz) return;
     var wrap = el("div", "quiz-wrap");
     root.appendChild(wrap);
 
-    // Kana exercise: two panels — the current task (exercise) and the full
-    // alphabet table for reference.
-    var kanaTwoCol = quiz.kind === "kana" && Array.isArray(quiz.table) && quiz.table.length > 0;
+    // Kana exercise: one panel at a time — either the current task
+    // (exercise) or the full alphabet table — switched by toggle buttons so
+    // the user can study the script first and then train it.
+    var kanaTabs = quiz.kind === "kana" && Array.isArray(quiz.table) && quiz.table.length > 0;
+    // Reset the pane choice when a new question appears: training is the
+    // default flow, the table is an opt-in reference.
+    if (kanaPanePrompt !== quiz.prompt) {
+      kanaPanePrompt = quiz.prompt;
+      kanaPane = "exercise";
+    }
     var exercise = el("div", "quiz-exercise");
-    var tablePanel = null;
-    if (kanaTwoCol) {
-      var cols = el("div", "quiz-cols");
-      cols.appendChild(exercise);
-      tablePanel = el("div", "kana-table-panel");
-      tablePanel.appendChild(el("div", "kt-caption", "Алфавит"));
-      var tbl = el("table", "kana-table");
-      var tbody = el("tbody");
-      quiz.table.forEach(function (row) {
-        var tr = el("tr");
-        (row.cells || []).forEach(function (cell) {
-          var td = el("td");
-          td.appendChild(el("span", "kt-sym", cell.symbol));
-          td.appendChild(el("span", "kt-read", cell.reading));
-          if (cell.symbol === quiz.prompt) td.className = "current";
-          tr.appendChild(td);
-        });
-        tbody.appendChild(tr);
+    if (kanaTabs) {
+      var tabs = el("div", "quiz-tabs");
+      var tabEx = el("button", "quiz-tab" + (kanaPane === "exercise" ? " active" : ""));
+      tabEx.type = "button";
+      tabEx.appendChild(icon("check"));
+      tabEx.appendChild(el("span", null, "Упражнение"));
+      var tabTb = el("button", "quiz-tab" + (kanaPane === "table" ? " active" : ""));
+      tabTb.type = "button";
+      tabTb.appendChild(icon("book"));
+      tabTb.appendChild(el("span", null, "Алфавит"));
+      tabs.appendChild(tabEx);
+      tabs.appendChild(tabTb);
+      wrap.appendChild(tabs);
+
+      tabEx.addEventListener("click", function () {
+        kanaPane = "exercise";
+        if (lastState) render(lastState);
       });
-      tbl.appendChild(tbody);
-      tablePanel.appendChild(tbl);
-      cols.appendChild(tablePanel);
-      wrap.appendChild(cols);
+      tabTb.addEventListener("click", function () {
+        kanaPane = "table";
+        if (lastState) render(lastState);
+      });
+
+      if (kanaPane === "table") {
+        var tablePanel = el("div", "kana-table-panel");
+        tablePanel.appendChild(el("div", "kt-caption", "Алфавит"));
+        var tbl = el("table", "kana-table");
+        var tbody = el("tbody");
+        quiz.table.forEach(function (row) {
+          var tr = el("tr");
+          (row.cells || []).forEach(function (cell) {
+            var td = el("td");
+            td.appendChild(el("span", "kt-sym", cell.symbol));
+            td.appendChild(el("span", "kt-read", cell.reading));
+            if (cell.symbol === quiz.prompt) td.className = "current";
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        tbl.appendChild(tbody);
+        tablePanel.appendChild(tbl);
+        wrap.appendChild(tablePanel);
+        return;
+      }
+      wrap.appendChild(exercise);
     } else {
       exercise = wrap;
     }
