@@ -48,11 +48,7 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 		_ = a.SaveProgress(p)
 	}
 
-	// Ask only about phrases that are still unknown. The queue is rebuilt
-	// after every decision (see the loop below), so a phrase just marked as
-	// "I can't translate" cannot be re-asked as the very next card: it stays
-	// in the rotation but returns only after at least one other pending
-	// phrase was shown.
+	// Ask only about phrases that are still unknown, in random order.
 	remaining := func() []string {
 		out := make([]string, 0, len(phrases))
 		for k := range phrases {
@@ -78,10 +74,14 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 			// the source until their own card is shown (matching the real
 			// terminal, where every menu listens live for the next keypress).
 			done := false
+			delivered := false
 			_ = a.listenOnce(func(key keys.Key) bool {
+				delivered = true
 				switch key.String() {
 				case "0":
 					a.Exit(0)
+					a.exitRequested = true
+					stillListening = false
 					done = true
 				case "1":
 					markKnown(k)
@@ -105,6 +105,7 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 				default:
 					if key.Code == keys.Escape {
 						a.Exit(0)
+						a.exitRequested = true
 						stillListening = false
 						done = true
 					} else {
@@ -115,14 +116,17 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 				}
 				return done
 			})
-			if done {
-				break
-			}
-			if sourceSpent(a.Listener) {
+			if !delivered {
 				// The key source ran dry without an explicit choice on this
-				// phrase: end the flow instead of spinning forever on
-				// unanswered menus.
-				stillListening = false
+				// phrase. On a real terminal the menu would simply keep
+				// waiting for the next keypress, so the flow does not treat
+				// this as a user decision: the caller rebuilds the queue and
+				// the remaining phrases are re-asked (which is also what the
+				// "I can't translate" rotation expects). Only an actual exit
+				// request stops everything.
+				return a.exitRequested
+			}
+			if done {
 				break
 			}
 		}
@@ -132,16 +136,8 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 		if skipPhrase {
 			return false
 		}
-		if a.exitRequested {
-			// The Exit hook (a test fake) returned instead of terminating the
-			// process: stop consuming keys right away so nothing after the
-			// exit request is ever read.
-			return true
-		}
-		fmt.Fprintln(a.Out)
-		// The key source ran dry without an explicit choice on this phrase:
-		// end the flow instead of spinning forever on unanswered menus.
-		return sourceSpent(a.Listener)
+		// The loop can only end here when the source ran dry mid-phrase.
+		return true
 	}
 
 	rounds := 0
@@ -200,6 +196,16 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 				queue = nil
 			}
 			break
+		}
+		if sourceSpent(a.Listener) && !a.exitRequested {
+			// The key source ran dry (exhausted fake sequence in tests, closed
+			// web session): every unanswered menu would spin forever waiting
+			// for a keypress that can never arrive, so the flow ends here. On
+			// a real terminal with live input this never triggers: pressing
+			// "3" ("I can't translate") simply moves on to the next phrase and
+			// the rotation keeps going until everything is learned or the
+			// user leaves via "4"/"0"/Esc.
+			return
 		}
 		rounds++
 		// Unknown phrases are re-asked (reshuffled) until everything is known.

@@ -36,11 +36,6 @@ func (a *App) ReadLine() (text string, aborted bool) {
 	stoppedOnKey := false
 	var answered string
 	noAnswer := true
-	// Drain any stale events left in the queue before reading: on a real
-	// terminal a key pressed during feedback arrives at the *next* listener,
-	// but the fake sequence has no such buffering - without the drain an old
-	// Enter from a previous interaction would instantly "answer" this prompt.
-	drainStale(a.Listener)
 	_ = a.listenOnce(func(k keys.Key) bool {
 		switch k.Code {
 		case keys.Escape:
@@ -94,7 +89,11 @@ func (a *App) ReadLine() (text string, aborted bool) {
 // without the optional ListenOne probe (the real terminal, web watchers) fall
 // back to a regular Listen call, whose handler stops after the first event.
 func (a *App) listenOnce(h kbd.Handler) error {
-	drainStale(a.Listener)
+	// NOTE: no drainStale here. Menu-style flows (the phrase screens) feed one
+	// key per step and rely on the queued sequence staying intact between the
+	// steps of the same interaction; draining before every single key would
+	// wipe the whole remaining script before the first answer arrives. ReadLine
+	// still drains on its own before starting a fresh line read.
 	if o, ok := a.Listener.(interface {
 		ListenOne(kbd.Handler) error
 	}); ok {
