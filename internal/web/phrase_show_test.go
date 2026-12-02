@@ -164,6 +164,9 @@ func TestKanaWrongNotAskedImmediately(t *testing.T) {
 	if q.Prompt == first {
 		t.Fatalf("same kana asked immediately after a mistake: %q", first)
 	}
+	if q.Retry {
+		t.Fatalf("retry card shown immediately after a mistake: %+v", q)
+	}
 }
 
 // TestPhraseUnknownRetryNotImmediate extends the "unknown" guard: when the
@@ -198,5 +201,56 @@ func TestPhraseUnknownRetryNotImmediate(t *testing.T) {
 	p4 := lastQuiz(t, f).Prompt
 	if p4 == p3 {
 		t.Fatalf("same phrase shown after \"unknown\": %q", p3)
+	}
+}
+
+// TestKanaNoRetryBadgeAfterRestart guards the reported issue end to end: a
+// kana missed in one run must not come back as the "Этот материал был
+// сложным" card when the section is started again — leaving the quiz ends
+// the rotation, so every fresh start begins with plain new material. After a
+// mistake and pressing continue, the next card is always a different element.
+func TestKanaNoRetryBadgeAfterRestart(t *testing.T) {
+	s, f, _ := newTestSession(t)
+
+	if !s.handleSelect(app.DestHiragana) {
+		t.Fatal("start hiragana failed")
+	}
+	first := lastQuiz(t, f).Prompt
+	if !s.handleAnswer("__wrong__") {
+		t.Fatal("wrong answer failed")
+	}
+	// Continue past the error screen: must show a different kana, no badge.
+	if !s.handleAnswer("") {
+		t.Fatal("continue after feedback failed")
+	}
+	q := lastQuiz(t, f)
+	if q.Prompt == first || q.Retry {
+		t.Fatalf("expected a different non-retry kana, got %+v", q)
+	}
+
+	// Leave to the menu and start the section again: the previously missed
+	// kana must not be flagged as "was difficult" on the very first card.
+	if !s.handleSelect(app.DestMainMenu) {
+		t.Fatal("back to menu failed")
+	}
+	if !s.handleSelect(app.DestHiragana) {
+		t.Fatal("restart hiragana failed")
+	}
+	for i := 0; i < 5; i++ {
+		if q := lastQuiz(t, f); q.Retry {
+			t.Fatalf("retry badge shown on fresh start: %+v", q)
+		}
+		// Keep answering wrongly; the follow-up card must never repeat the
+		// just-missed kana immediately (it may return later in the rotation).
+		prev := lastQuiz(t, f).Prompt
+		if !s.handleAnswer("__wrong__") {
+			t.Fatal("wrong answer failed")
+		}
+		if !s.handleAnswer("") {
+			t.Fatal("continue after feedback failed")
+		}
+		if q := lastQuiz(t, f); q.Prompt == prev {
+			t.Fatalf("same card right after a mistake: %+v", q)
+		}
 	}
 }

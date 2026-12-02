@@ -299,6 +299,11 @@ func (s *Session) stopQuiz() {
 	s.awaiting = awaitNone
 	s.prompt = ""
 	s.pendingReset = nil
+	// Leaving the quiz ends the current rotation: forget which signs/phrases
+	// were missed so a fresh start shows plain new material first — never the
+	// "Этот материал был сложным" card right after an error screen.
+	s.retryPool = map[string]bool{}
+	s.lastAsked = ""
 }
 
 // ---------- select handling ----------
@@ -399,12 +404,7 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 			pool = append(pool, k)
 		}
 	}
-	retryLeft := make([]string, 0, len(s.retryPool))
-	for _, k := range pool {
-		if s.retryPool[k] {
-			retryLeft = append(retryLeft, k)
-		}
-	}
+	retryLeft := retryKeys(pool, s.retryPool, exclude)
 	if len(retryLeft) > 0 {
 		pool = retryLeft
 	}
@@ -416,6 +416,14 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 	// next start or a reset, never as the immediate next card.
 	if exclude != "" {
 		pool = withoutKeys(pool, exclude)
+		retryLeft = retryKeys(pool, s.retryPool, exclude)
+		if len(retryLeft) > 0 {
+			pool = retryLeft
+		} else if len(pool) == 0 {
+			// Only the just-missed kana is left in the retry pool: show it
+			// again later in the rotation, but never as this immediate card.
+			return s.showKanaStats(sc, known)
+		}
 	}
 	if s.lastAsked != "" && len(pool) > 1 {
 		pool = withoutKeys(pool, s.lastAsked)
@@ -541,6 +549,21 @@ func withoutKeys(pool []string, key string) []string {
 	return out
 }
 
+// retryKeys returns the keys that were missed earlier in this rotation and
+// are still pending, preserving the order of candidates. The just-answered
+// key (exclude) is never included: after an error the user must see a
+// different element first, so the "was difficult — try again" card can only
+// appear later in the queue, never as the immediate next question.
+func retryKeys(candidates []string, retried map[string]bool, exclude string) []string {
+	out := make([]string, 0, len(retried))
+	for _, k := range candidates {
+		if retried[k] && k != exclude {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {
 	s.stopQuiz()
 
@@ -597,7 +620,7 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 			continue
 		}
 		queue = append(queue, k)
-		if retry[k] {
+		if retry[k] && k != exclude {
 			retryLeft = append(retryLeft, k)
 		}
 	}
