@@ -317,6 +317,51 @@ body {
 /* ---------- quiz view ---------- */
 
 .quiz-wrap { max-width: 640px; margin: 0 auto; }
+/* Kana exercise with the alphabet table: widen the wrapper and split it into
+   two panels — the current exercise on the left, the full script on the right. */
+.quiz-wrap:has(.quiz-cols) { max-width: 1080px; }
+.quiz-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 22px;
+  align-items: start;
+}
+.quiz-exercise { min-width: 0; }
+
+.kana-table-panel {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: rgba(0, 0, 0, .22);
+  padding: 16px 18px;
+}
+.kt-caption {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.6px;
+  color: var(--dim);
+  margin-bottom: 12px;
+}
+.kana-table { border-collapse: collapse; width: 100%; }
+.kana-table td {
+  padding: 4px 6px;
+  text-align: center;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.kana-table td.current {
+  background: rgba(255, 209, 102, .16);
+  outline: 1px solid rgba(255, 209, 102, .5);
+}
+.kt-sym {
+  display: block;
+  font-family: "Noto Serif JP", serif;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--gold);
+  line-height: 1.2;
+}
+.kt-read { display: block; font-size: 11px; color: var(--dim); }
 
 .kana-hero {
   display: grid;
@@ -618,6 +663,7 @@ body {
   .layout { padding: 14px; gap: 14px; }
   .screen { padding: 18px 16px; }
   .kana-hero { height: 150px; }
+  .quiz-cols { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

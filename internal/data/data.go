@@ -2,7 +2,10 @@
 // and phrase categories.
 package data
 
-import "maps"
+import (
+	"maps"
+	"sort"
+)
 
 // Hiragana maps every hiragana kana to its romaji reading. It includes the
 // basic syllabary plus the voiced (dakuten/handakuten) series.
@@ -45,6 +48,87 @@ var Katakana = map[string]string{
 	"ダ": "da", "ヂ": "ji", "ヅ": "zu", "デ": "de", "ド": "do",
 	"バ": "ba", "ビ": "bi", "ブ": "bu", "ベ": "be", "ボ": "bo",
 	"パ": "pa", "ピ": "pi", "プ": "pu", "ペ": "pe", "ポ": "po",
+}
+
+// gojuonRows is the syllabary row order used to render the kana tables: every
+// entry lists the kana of one row in dictionary (gojuon) order. Rows are split
+// into base and voiced parts so the table stays compact; kana not listed here
+// (currently none) are appended as an extra row by KanaTable.
+var gojuonRows = [][]string{
+	{"あ", "い", "う", "え", "お"},
+	{"か", "き", "く", "け", "こ", "が", "ぎ", "ぐ", "げ", "ご"},
+	{"さ", "し", "す", "せ", "そ", "ざ", "じ", "ず", "ぜ", "ぞ"},
+	{"た", "ち", "つ", "て", "と", "だ", "ぢ", "づ", "で", "ど"},
+	{"な", "に", "ぬ", "ね", "の"},
+	{"は", "ひ", "ふ", "へ", "ほ", "ば", "び", "ぶ", "べ", "ぼ", "ぱ", "ぴ", "ぷ", "ぺ", "ぽ"},
+	{"ま", "み", "む", "め", "も"},
+	{"や", "ゆ", "よ"},
+	{"ら", "り", "る", "れ", "ろ"},
+	{"わ", "を"},
+	{"ん"},
+}
+
+// KanaTable lays a kana map out as rows of [symbol, reading] pairs following
+// the gojuon order. It is used to render the full alphabet table next to the
+// exercise in the web UI. Unknown kana are appended in sorted order.
+func KanaTable(script map[string]string) [][][2]string {
+	katakana := isKatakanaSet(script)
+	seen := map[string]bool{}
+	rows := make([][][2]string, 0, len(gojuonRows)+1)
+	for _, row := range gojuonRows {
+		var out [][2]string
+		for _, h := range row {
+			k := h
+			if katakana {
+				if mapped, ok := hiraToKata(h); ok {
+					k = mapped
+				}
+			}
+			if r, ok := script[k]; ok {
+				out = append(out, [2]string{k, r})
+				seen[k] = true
+			}
+		}
+		if len(out) > 0 {
+			rows = append(rows, out)
+		}
+	}
+	// Any kana not covered by the layout (e.g. future additions) goes last.
+	var rest []string
+	for k := range script {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	if len(rest) > 0 {
+		row := make([][2]string, 0, len(rest))
+		for _, k := range rest {
+			row = append(row, [2]string{k, script[k]})
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// isKatakanaSet reports whether the map contains katakana keys.
+func isKatakanaSet(m map[string]string) bool {
+	for k := range m {
+		if k != "" && []rune(k)[0] >= 0x30A1 && []rune(k)[0] <= 0x30F6 {
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+// hiraToKata converts a hiragana sign of the gojuon layout to katakana.
+func hiraToKata(h string) (string, bool) {
+	r := []rune(h)
+	if len(r) != 1 || r[0] < 0x3041 || r[0] > 0x3096 {
+		return "", false
+	}
+	return string(r[0] + 0x60), true
 }
 
 // Phrase categories shown by the phrases learning flow.

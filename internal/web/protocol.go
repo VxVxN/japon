@@ -58,14 +58,20 @@ type MenuItem struct {
 
 // Quiz is the current question of a learning flow.
 type Quiz struct {
-	Kind        string `json:"kind"` // "kana" | "phrase"
-	Prompt      string `json:"prompt"`
-	Translation string `json:"translation,omitempty"` // revealed on request / after answer
-	Input       bool   `json:"input"`                 // show the answer form
-	Hint        string `json:"hint,omitempty"`
-	Retry       bool   `json:"retry,omitempty"`   // previously wrong / unknown
-	Correct     *bool  `json:"correct,omitempty"` // set on the kana feedback screen
-	Section     string `json:"section,omitempty"` // learning section id (for the reset button)
+	Kind        string         `json:"kind"` // "kana" | "phrase"
+	Prompt      string         `json:"prompt"`
+	Translation string         `json:"translation,omitempty"` // revealed on request / after answer
+	Input       bool           `json:"input"`                 // show the answer form
+	Hint        string         `json:"hint,omitempty"`
+	Retry       bool           `json:"retry,omitempty"`   // previously wrong / unknown
+	Correct     *bool          `json:"correct,omitempty"` // set on the kana feedback screen
+	Section     string         `json:"section,omitempty"` // learning section id (for the reset button)
+	Table       []KanaTableRow `json:"table,omitempty"`   // full alphabet shown next to the kana exercise
+}
+
+// KanaTableRow is one row of the alphabet table sent with a kana quiz state.
+type KanaTableRow struct {
+	Cells []StatItem `json:"cells"`
 }
 
 // StatItem is one "symbol — reading" row of a statistics group.

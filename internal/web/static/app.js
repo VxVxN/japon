@@ -203,18 +203,49 @@
     var wrap = el("div", "quiz-wrap");
     root.appendChild(wrap);
 
-    if (quiz.retry) wrap.appendChild(el("div", "badge-retry", "Этот материал был сложным — попробуйте ещё раз"));
+    // Kana exercise: two panels — the current task (exercise) and the full
+    // alphabet table for reference.
+    var kanaTwoCol = quiz.kind === "kana" && Array.isArray(quiz.table) && quiz.table.length > 0;
+    var exercise = el("div", "quiz-exercise");
+    var tablePanel = null;
+    if (kanaTwoCol) {
+      var cols = el("div", "quiz-cols");
+      cols.appendChild(exercise);
+      tablePanel = el("div", "kana-table-panel");
+      tablePanel.appendChild(el("div", "kt-caption", "Алфавит"));
+      var tbl = el("table", "kana-table");
+      var tbody = el("tbody");
+      quiz.table.forEach(function (row) {
+        var tr = el("tr");
+        (row.cells || []).forEach(function (cell) {
+          var td = el("td");
+          td.appendChild(el("span", "kt-sym", cell.symbol));
+          td.appendChild(el("span", "kt-read", cell.reading));
+          if (cell.symbol === quiz.prompt) td.className = "current";
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+      tablePanel.appendChild(tbl);
+      cols.appendChild(tablePanel);
+      wrap.appendChild(cols);
+    } else {
+      exercise = wrap;
+    }
+
+    if (quiz.retry) exercise.appendChild(el("div", "badge-retry", "Этот материал был сложным — попробуйте ещё раз"));
 
     if (quiz.kind === "kana") {
       var hero = el("div", "kana-hero");
       hero.appendChild(el("div", "kana", quiz.prompt));
-      wrap.appendChild(hero);
+      exercise.appendChild(hero);
     } else {
-      wrap.appendChild(el("div", "phrase-card", quiz.prompt));
+      exercise.appendChild(el("div", "phrase-card", quiz.prompt));
       // Phrase screen: let the user hear the phrase pronounced in Japanese.
       var speakRow = el("div", "speak-row");
       speakRow.appendChild(speakBtn(quiz.prompt));
-      wrap.appendChild(speakRow);
+      exercise.appendChild(speakRow);
     }
 
     if (quiz.translation) {
@@ -225,7 +256,7 @@
         // Translation revealed — offer to hear the original phrase again.
         tr.appendChild(speakBtn(quiz.prompt));
       }
-      wrap.appendChild(tr);
+      exercise.appendChild(tr);
     }
 
     if (quiz.input) {
@@ -248,7 +279,7 @@
           input.value = "";
           input.focus();
         });
-        wrap.appendChild(form);
+        exercise.appendChild(form);
         setTimeout(function () { input.focus(); }, 30);
       } else {
         var acts = el("div", "phrase-actions");
@@ -260,7 +291,7 @@
         }
         acts.appendChild(paBtn("Не могу перевести", "x", "warn", function () { sendAction("answer", "unknown"); }));
         acts.appendChild(paBtn("В главное меню", "home", "subtle", function () { sendAction("answer", "menu"); }));
-        wrap.appendChild(acts);
+        exercise.appendChild(acts);
       }
     }
 
@@ -282,13 +313,13 @@
           sendAction("answer", "continue");
         }));
         fb.appendChild(contRow);
-        wrap.appendChild(fb);
+        exercise.appendChild(fb);
         setTimeout(function () {
           var b = contRow.querySelector("button");
           if (b) b.focus();
         }, 30);
       } else {
-        wrap.appendChild(el("p", "quiz-hint", quiz.hint));
+        exercise.appendChild(el("p", "quiz-hint", quiz.hint));
       }
     }
   }
