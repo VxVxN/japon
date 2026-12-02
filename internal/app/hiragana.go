@@ -36,6 +36,11 @@ func (a *App) ReadLine() (text string, aborted bool) {
 	stoppedOnKey := false
 	var answered string
 	noAnswer := true
+	// Drain any stale events left in the queue before reading: on a real
+	// terminal a key pressed during feedback arrives at the *next* listener,
+	// but the fake sequence has no such buffering - without the drain an old
+	// Enter from a previous interaction would instantly "answer" this prompt.
+	drainStale(a.Listener)
 	_ = a.listenOnce(func(k keys.Key) bool {
 		switch k.Code {
 		case keys.Escape:
@@ -89,6 +94,7 @@ func (a *App) ReadLine() (text string, aborted bool) {
 // without the optional ListenOne probe (the real terminal, web watchers) fall
 // back to a regular Listen call, whose handler stops after the first event.
 func (a *App) listenOnce(h kbd.Handler) error {
+	drainStale(a.Listener)
 	if o, ok := a.Listener.(interface {
 		ListenOne(kbd.Handler) error
 	}); ok {
@@ -126,6 +132,23 @@ func (a *App) setAnswerSink(sink **string) func() {
 	prev := a.answerSink
 	a.answerSink = sink
 	return func() { a.answerSink = prev }
+}
+
+// drainStale forwards the DrainPending request to key sources that support it
+// (kbd.Fake via kbd.Watch, or a bare kbd.Fake). On a real terminal every
+// interaction installs a fresh listener and keys pressed in between arrive at
+// the next one; the fake sequence has no such buffering, so flows drain the
+// queue before reading an answer instead of replaying stale events into the
+// current prompt. Listeners without the probe (the real terminal, live web
+// sessions) are left untouched.
+func drainStale(l kbd.Listener) {
+	if d, ok := l.(interface{ DrainPending() }); ok {
+		d.DrainPending()
+		return
+	}
+	if w, ok := l.(interface{ Inner() kbd.Listener }); ok {
+		drainStale(w.Inner())
+	}
 }
 
 // sourceQuiet reports whether l is a key source that has run dry: it either
@@ -191,7 +214,7 @@ func (a *App) showStatsScript(scriptName string, data map[string]string, known, 
 		}
 	}
 	fmt.Fprint(a.Out, FormatStatsScript(scriptName, data, sortedKeys(known), sortedKeys(unknown), sortedKeys(rest)))
-	a.Exit(0)
+	a.requestExit(0)
 }
 
 // shuffledStringMap returns the keys of m in random order.

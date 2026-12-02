@@ -132,6 +132,12 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 		if skipPhrase {
 			return false
 		}
+		if a.exitRequested {
+			// The Exit hook (a test fake) returned instead of terminating the
+			// process: stop consuming keys right away so nothing after the
+			// exit request is ever read.
+			return true
+		}
 		fmt.Fprintln(a.Out)
 		// The key source ran dry without an explicit choice on this phrase:
 		// end the flow instead of spinning forever on unanswered menus.
@@ -141,6 +147,12 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 	rounds := 0
 	queue := remaining()
 	for {
+		if a.exitRequested {
+			// An exit was requested inside showPhrase; with the real os.Exit
+			// this line is unreachable, but test fakes return from the hook,
+			// so the flow must stop here without touching the key queue.
+			return
+		}
 		if len(queue) == 0 {
 			if rounds == 0 {
 				a.Clean()
