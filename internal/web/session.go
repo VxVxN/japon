@@ -374,8 +374,13 @@ func (s *Session) stopQuiz() {
 	s.pendingReset = nil
 	// Leaving the quiz ends the current rotation: forget which signs/phrases
 	// were missed so a fresh start shows plain new material first — never the
-	// "Этот материал был сложным" card right after an error screen.
+	// "Этот материал был сложным" card right after an error screen. The deck
+	// bookkeeping (askedTrack) is reset together with it: a new run must draw
+	// from a fully shuffled deck, not continue the finished rotation where the
+	// last card of the previous run could otherwise reappear immediately with
+	// its stale retry badge.
 	s.retryPool = map[string]bool{}
+	s.askedTrack = map[string]bool{}
 	s.lastAsked = ""
 	// The level course is bound to one screen at a time; leaving any view
 	// abandons the running level (its already-known kana stay persisted).

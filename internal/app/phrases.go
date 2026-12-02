@@ -79,8 +79,10 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 				delivered = true
 				switch key.String() {
 				case "0":
-					a.Exit(0)
-					a.exitRequested = true
+					// requestExit sets exitRequested before invoking the Exit
+					// hook; test fakes return from it, so the flow must stop
+					// consuming keys right away.
+					a.requestExit(0)
 					stillListening = false
 					done = true
 				case "1":
@@ -104,8 +106,7 @@ func (a *App) RunLearningPhrases(phrases map[string]string) {
 					done = true
 				default:
 					if key.Code == keys.Escape {
-						a.Exit(0)
-						a.exitRequested = true
+						a.requestExit(0)
 						stillListening = false
 						done = true
 					} else {
