@@ -961,6 +961,12 @@ func (s *Session) handleAnswer(value string) bool {
 		return s.askNextKana(sc, known, exclude)
 	}
 
+	// Level study phase: the client navigates the deck over the "answer"
+	// channel with control values (next / prev / quiz / levels).
+	if s.awaiting == awaitStudy {
+		return s.handleStudyAction(value)
+	}
+
 	if s.awaiting != awaitAnswer || s.prompt == "" {
 		return true // stale answer: ignore
 	}

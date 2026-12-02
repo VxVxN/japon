@@ -131,11 +131,15 @@
     var root = el("div", "view-in");
     screenEl.appendChild(root);
     viewTitle.textContent = state.title || "Japan learner";
-    backBtn.hidden = !(state.view === "quiz" || state.view === "stats" || state.view === "notice");
+    backBtn.hidden = !(state.view === "menu" || state.view === "levels" ||
+                       state.view === "study" || state.view === "quiz" ||
+                       state.view === "stats" || state.view === "notice");
     renderProgress(state.progress);
 
     switch (state.view) {
       case "menu":   renderMenu(root, state); break;
+      case "levels": renderLevels(root, state); break;
+      case "study":  renderStudy(root, state.study); break;
       case "quiz":   renderQuiz(root, state.quiz); break;
       case "stats":  renderStats(root, state.stats); break;
       case "done":   renderDone(root, state); break;
@@ -167,6 +171,10 @@
     });
   }
 
+  // Open a kana section from the main menu: go straight to its level map,
+  // which is the entry point of the level course.
+  var kanaSectionDest = { hiragana: "levels:hiragana", katakana: "levels:katakana" };
+
   function renderMenu(root, state) {
     if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
     var grid = el("div", "menu-grid");
@@ -177,7 +185,8 @@
       ic.appendChild(icon(item.icon || "book", "ic-" + item.icon));
       card.appendChild(ic);
       card.appendChild(el("div", "mc-label", item.label));
-      card.addEventListener("click", function () { sendAction("select", item.id); });
+      var dest = kanaSectionDest[item.id] || item.id;
+      card.addEventListener("click", function () { sendAction("select", dest); });
       grid.appendChild(card);
     });
     root.appendChild(grid);
@@ -198,6 +207,134 @@
       });
       root.appendChild(rz);
     }
+  }
+
+  // ---------- kana levels ----------
+
+  // renderLevels draws the level picker of a script section: one card per
+  // exercise level with its progress bar, new-sign count and lock/done state.
+  function renderLevels(root, state) {
+    var list = state.levels;
+    if (!list) return;
+    if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
+
+    var done = 0, total = 0;
+    (list.levels || []).forEach(function (l) {
+      total++;
+      if (l.done) done++;
+    });
+    var head = el("div", "levels-head");
+    head.appendChild(el("span", "levels-caption",
+      "Раздел «" + (list.section === "katakana" ? "Катакана" : "Хирагана") + "»"));
+    head.appendChild(el("span", "levels-count", done + " / " + total + " уровней пройдено"));
+    root.appendChild(head);
+
+    var grid = el("div", "levels-grid");
+    (list.levels || []).forEach(function (l) {
+      var cls = "level-card";
+      if (l.review) cls += " review";
+      if (l.done) cls += " done";
+      if (l.locked) cls += " locked";
+      var card = el("button", cls);
+      card.type = "button";
+
+      var top = el("div", "lc-top");
+      var num = el("div", "lc-num", String(l.number));
+      top.appendChild(num);
+      var meta = el("div", "lc-meta");
+      var name = (l.label || "").replace(/^\d+\s·\s*/, "");
+      meta.appendChild(el("div", "lc-name", name || ("Уровень " + l.number)));
+      var tags = el("div", "lc-tags");
+      if (l.review) tags.appendChild(el("span", "lc-tag tag-review", "повторение"));
+      else if (l.newCount > 0) tags.appendChild(el("span", "lc-tag tag-new", "+" + l.newCount + " новых"));
+      if (l.done) tags.appendChild(el("span", "lc-tag tag-done", "пройдено"));
+      meta.appendChild(tags);
+      top.appendChild(meta);
+      var badge = el("div", "lc-badge");
+      badge.appendChild(icon(l.locked ? "lock" : (l.done ? "check" : "play")));
+      top.appendChild(badge);
+      card.appendChild(top);
+
+      var frac = Math.max(0, Math.min(l.known || 0, l.total || 0));
+      var bar = el("div", "prog-bar lc-bar");
+      var fill = el("div", "prog-fill" + (l.review ? " p-blue" : ""));
+      fill.style.width = ((l.total || 0) > 0 ? Math.round(100 * frac / l.total) : 0) + "%";
+      bar.appendChild(fill);
+      card.appendChild(bar);
+      card.appendChild(el("div", "lc-progress-num", frac + " / " + (l.total || 0) + " знаков"));
+
+      if (l.locked) {
+        card.disabled = true;
+        card.title = "Сначала пройдите предыдущий уровень";
+      } else {
+        card.title = (l.done ? "Повторить уровень " : "Начать уровень ") + l.number;
+        card.addEventListener("click", function () {
+          sendAction("select", "level:" + list.section + ":" + l.number);
+        });
+      }
+      grid.appendChild(card);
+    });
+    root.appendChild(grid);
+  }
+
+  // ---------- level study phase ----------
+
+  // renderStudy shows one symbol of the level at a time (gojuon order, new
+  // signs first). The user browses the deck, hears each reading via TTS and
+  // starts the quiz when ready. Navigation travels over the "answer" channel
+  // with control values understood by the server (prev / next / quiz / levels).
+  function renderStudy(root, study) {
+    if (!study) return;
+    var wrap = el("div", "study-wrap");
+    root.appendChild(wrap);
+
+    var head = el("div", "study-head");
+    head.appendChild(el("div", "study-label", study.levelLabel || ("Уровень " + study.level)));
+    var dots = el("div", "study-dots");
+    (study.cards || []).forEach(function (c, i) {
+      var d = el("span", "sd" + (i === study.index ? " cur" : "") + (c.isNew ? " new" : ""));
+      d.title = "Знак " + (i + 1) + " из " + study.cards.length;
+      dots.appendChild(d);
+    });
+    head.appendChild(dots);
+    wrap.appendChild(head);
+
+    var card = study.cards && study.cards[study.index];
+    if (card) {
+      var hero = el("div", "kana-hero study-hero");
+      hero.appendChild(el("div", "kana", card.symbol));
+      wrap.appendChild(hero);
+
+      var readRow = el("div", "study-read");
+      readRow.appendChild(el("span", "sr-reading", card.reading));
+      var sb = el("button", "btn btn-ghost icon-btn sr-speak");
+      sb.type = "button";
+      sb.title = "Произнести чтение знака";
+      sb.appendChild(icon("volume"));
+      sb.addEventListener("click", function () {
+        if (!speakJapanese(card.reading)) showSpeakHint(sb);
+      });
+      readRow.appendChild(sb);
+      if (card.isNew) readRow.appendChild(el("span", "lc-tag tag-new", "новый знак"));
+      else readRow.appendChild(el("span", "lc-tag", "уже знаком"));
+      wrap.appendChild(readRow);
+    }
+
+    var acts = el("div", "study-actions");
+    acts.appendChild(button("Назад", "chevL", "", function () { sendAction("answer", "prev"); }));
+    var isLast = study.index >= (study.cards || []).length - 1;
+    acts.appendChild(button(isLast ? "К упражнению" : "Далее", isLast ? "check" : "chevR",
+      "btn-primary", function () { sendAction("answer", isLast ? "quiz" : "next"); }));
+    acts.appendChild(button("К уровням", "home", "subtle", function () { sendAction("answer", "levels"); }));
+    wrap.appendChild(acts);
+
+    // Keyboard navigation mirrors the buttons.
+    document.onkeydown = function (ev) {
+      if (lastState !== null && lastState.view !== "study") { document.onkeydown = null; return; }
+      if (ev.key === "ArrowRight") { ev.preventDefault(); sendAction("answer", isLast ? "quiz" : "next"); }
+      else if (ev.key === "ArrowLeft") { ev.preventDefault(); sendAction("answer", "prev"); }
+      else if (ev.key === "Enter") { ev.preventDefault(); sendAction("answer", "quiz"); }
+    };
   }
 
   // Which pane of the kana screen is shown ("exercise" or "table"), chosen by
@@ -405,15 +542,28 @@
   }
 
   function renderDone(root, state) {
+    var d = state.done || {};
     var card = el("div", "center-card");
     var bi = el("div", "big-icon");
-    bi.appendChild(icon("trophy"));
+    bi.appendChild(icon(d.levelDone === false ? "reset" : "trophy"));
     card.appendChild(bi);
     card.appendChild(el("h3", null, state.title || "Готово!"));
-    if (state.done) card.appendChild(el("p", null, state.done.message));
+    if (state.done) card.appendChild(el("p", null, d.message));
     var acts = el("div", "center-actions");
     if (!sessionEnded) {
-      acts.appendChild(button("В главное меню", "home", "btn-primary", function () { sendAction("select", "main"); }));
+      if (d.section && d.level) {
+        // Level course result: continue with the next level when it is
+        // unlocked, otherwise go back to the level map.
+        if (d.levelDone && d.nextOpen) {
+          acts.appendChild(button("Следующий уровень", "chevR", "btn-primary", function () {
+            sendAction("select", "level:" + d.section + ":" + (d.level + 1));
+          }));
+        }
+        acts.appendChild(button("К уровням", "book", d.levelDone && d.nextOpen ? "" : "btn-primary", function () {
+          sendAction("select", "levels:" + d.section);
+        }));
+      }
+      acts.appendChild(button("В главное меню", "home", "", function () { sendAction("select", "main"); }));
     }
     card.appendChild(acts);
     root.appendChild(card);

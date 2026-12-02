@@ -314,6 +314,169 @@ body {
 .ic-kata   { color: var(--violet); }
 .ic-reset  { color: var(--dim); }
 
+/* ---------- levels view ---------- */
+
+.levels-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.levels-caption { font-size: 13px; font-weight: 600; color: var(--ink); }
+.levels-count { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+
+.levels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.level-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  text-align: left;
+  color: var(--ink);
+  background: rgba(255,255,255,.04);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform .15s, border-color .2s, background .2s, box-shadow .2s, opacity .2s;
+}
+.level-card:hover {
+  transform: translateY(-2px);
+  background: rgba(255,255,255,.07);
+  border-color: var(--line-strong);
+  box-shadow: 0 14px 30px -18px rgba(0,0,0,.8);
+}
+.level-card:active { transform: scale(.98); }
+.level-card.review { border-style: dashed; }
+.level-card.done { border-color: rgba(87, 217, 163, .35); }
+.level-card.locked,
+.level-card[disabled] {
+  opacity: .45;
+  cursor: default;
+  pointer-events: none;
+}
+
+.lc-top { display: flex; align-items: center; gap: 12px; }
+.lc-num {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--gold);
+  background: rgba(255, 209, 102, .1);
+  border: 1px solid rgba(255, 209, 102, .25);
+  font-variant-numeric: tabular-nums;
+}
+.level-card.review .lc-num {
+  color: var(--info);
+  background: rgba(122, 184, 255, .1);
+  border-color: rgba(122, 184, 255, .25);
+}
+.level-card.done .lc-num {
+  color: var(--ok);
+  background: rgba(87, 217, 163, .1);
+  border-color: rgba(87, 217, 163, .3);
+}
+.lc-meta { flex: 1; min-width: 0; }
+.lc-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lc-tags { display: flex; gap: 6px; margin-top: 5px; flex-wrap: wrap; }
+.lc-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .3px;
+  border-radius: 999px;
+  color: var(--dim);
+  background: rgba(255,255,255,.06);
+  border: 1px solid var(--line);
+}
+.lc-tag.tag-new   { color: var(--gold);   border-color: rgba(255, 209, 102, .3);  background: rgba(255, 209, 102, .08); }
+.lc-tag.tag-review{ color: var(--info);   border-color: rgba(122, 184, 255, .3);  background: rgba(122, 184, 255, .08); }
+.lc-tag.tag-done  { color: var(--ok);     border-color: rgba(87, 217, 163, .3);   background: rgba(87, 217, 163, .08); }
+.lc-badge { flex: none; color: var(--dim); display: grid; place-items: center; }
+.level-card.done .lc-badge { color: var(--ok); }
+.level-card:not(.locked):hover .lc-badge { color: var(--accent); }
+
+.lc-bar { margin-top: 2px; }
+.lc-progress-num {
+  font-size: 11.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- study view ---------- */
+
+.study-wrap { max-width: 560px; margin: 0 auto; }
+
+.study-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.study-label { font-size: 13px; font-weight: 600; color: var(--dim); letter-spacing: .3px; }
+.study-dots { display: flex; gap: 5px; flex-wrap: wrap; }
+.study-dots .sd {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255,255,255,.14);
+  transition: background .2s, transform .2s;
+}
+.study-dots .sd.new { background: rgba(255, 209, 102, .45); }
+.study-dots .sd.cur { background: var(--accent); transform: scale(1.35); }
+
+.study-hero { height: 220px; }
+
+.study-read {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.sr-reading {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: .5px;
+}
+.sr-speak { color: var(--dim); }
+.sr-speak:hover { color: var(--ink); }
+
+.study-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.btn.subtle {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--dim);
+}
+.btn.subtle:hover { color: var(--ink); border-color: var(--line-strong); }
+
 /* ---------- quiz view ---------- */
 
 .quiz-wrap { max-width: 640px; margin: 0 auto; }
