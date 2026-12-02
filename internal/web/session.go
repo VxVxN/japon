@@ -115,13 +115,15 @@ type Session struct {
 	actMu        sync.Mutex
 	awaiting     string // one of awaitNone / awaitAnswer / awaitFeedback / awaitConfirm
 	prompt       string // current question prompt (kana symbol / phrase key)
-	pendingRetry bool   // the pending re-ask is a retry of a previously wrong kana
 	pendingReset *resetTarget
 
 	hiraScr, kataScr scriptSpec
 	phraseTable      map[string]string
-	// retryPool tracks the kana answered incorrectly during the current quiz
-	// run; they are asked again before new ones (see askNextKana).
+	// retryPool tracks the kana and phrases answered incorrectly during the
+	// current run. A just-missed item must never come back as the very next
+	// question: it stays in the pool but is excluded from the immediate
+	// re-ask (see askNextKana / askNextPhrase) and returns only after at
+	// least one other pending item was shown.
 	retryPool map[string]bool
 }
 
@@ -291,7 +293,6 @@ const (
 func (s *Session) stopQuiz() {
 	s.awaiting = awaitNone
 	s.prompt = ""
-	s.pendingRetry = false
 	s.pendingReset = nil
 }
 
@@ -376,24 +377,38 @@ func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 			Done:  &DoneInfo{Message: fmt.Sprintf("Вы знаете все %d знаков. Сбросьте прогресс, чтобы пройти ещё раз.", len(sc.table))},
 		})
 	}
-	return s.askNextKana(sc, known, false)
+	return s.askNextKana(sc, known, "")
 }
 
 // askNextKana picks a random unknown kana, stores it as the pending prompt
-// and renders the quiz card. When retry is true the pool is restricted to
-// the kana that were answered incorrectly earlier in this session (the
-// console-flow behaviour: difficult signs come back until they are known).
-func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, retry bool) bool {
+// and renders the quiz card. Previously wrong kana (retryPool) are preferred
+// over new ones (the console-flow behaviour: difficult signs come back until
+// they are known), but exclude — the kana just answered incorrectly — is
+// never picked again as the immediate next question when any other pending
+// kana is available; it returns later in the rotation instead.
+func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude string) bool {
 	pool := make([]string, 0, len(sc.table))
 	for k := range sc.table {
 		if !known[k] {
 			pool = append(pool, k)
 		}
 	}
-	if retry && len(s.retryPool) > 0 {
-		filtered := make([]string, 0, len(s.retryPool))
-		for k := range s.retryPool {
-			if !known[k] {
+	retryLeft := make([]string, 0, len(s.retryPool))
+	for _, k := range pool {
+		if s.retryPool[k] {
+			retryLeft = append(retryLeft, k)
+		}
+	}
+	if len(retryLeft) > 0 {
+		pool = retryLeft
+	}
+	// Never re-ask the kana the user just missed: move on to a different one
+	// so the repeated question does not pop up immediately (falling back to
+	// exclude only when it is the last unknown kana left).
+	if exclude != "" && len(pool) > 1 {
+		filtered := make([]string, 0, len(pool))
+		for _, k := range pool {
+			if k != exclude {
 				filtered = append(filtered, k)
 			}
 		}
@@ -416,7 +431,7 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, retry bool)
 			Kind:    "kana",
 			Prompt:  k,
 			Input:   true,
-			Retry:   retry,
+			Retry:   s.retryPool[k],
 			Section: sc.name,
 			Hint:    fmt.Sprintf("Уже выучено: %d из %d", knownIntersection(known, sc.table), len(sc.table)),
 		},
@@ -438,12 +453,13 @@ func (s *Session) handleAnswer(value string) bool {
 		}
 		p := s.app.LoadProgress()
 		known := s.knownSet(sc.table, *sc.knownField(&p))
-		retry := s.pendingRetry
-		s.pendingRetry = false
 		if knownIntersection(known, sc.table) >= len(sc.table) {
 			return s.showKanaStats(sc, known)
 		}
-		return s.askNextKana(sc, known, retry)
+		// The just-answered kana must not come back as the very next question;
+		// pass it as the exclusion so the rotation moves on to another one.
+		exclude := s.prompt
+		return s.askNextKana(sc, known, exclude)
 	}
 
 	if s.awaiting != awaitAnswer || s.prompt == "" {
@@ -483,7 +499,6 @@ func (s *Session) handleAnswer(value string) bool {
 		// Pause on the feedback screen so the user sees the result; the client
 		// shows a "Продолжить" button that sends another "answer" action.
 		s.awaiting = awaitFeedback
-		s.pendingRetry = false
 		return s.sendState(feedback)
 	}
 
@@ -497,7 +512,6 @@ func (s *Session) handleAnswer(value string) bool {
 	// Pause on the feedback screen so the user sees the correct reading; the
 	// client shows a "Продолжить" button that sends another "answer" action.
 	s.awaiting = awaitFeedback
-	s.pendingRetry = true
 	return s.sendState(feedback)
 }
 
@@ -508,7 +522,7 @@ func wrongAnswerHint(answer string) string {
 	if strings.TrimSpace(answer) == "" {
 		return "Пустой ответ — попробуйте ещё раз."
 	}
-	return "Неверно. Этот знак вернётся в очереди ещё раз."
+	return "Неверно. Этот знак вернётся в очереди позже, но не сразу."
 }
 
 func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {

@@ -90,3 +90,73 @@ func TestPhraseUnknownShowsDifferentPhrase(t *testing.T) {
 		t.Fatal("action buttons missing on the next phrase")
 	}
 }
+
+// TestKanaWrongNotAskedImmediately guards the reported issue: after a wrong
+// answer in the hiragana/katakana quiz, the very same kana must not be asked
+// again as the next question. It stays in the retry pool and returns later in
+// the rotation instead.
+func TestKanaWrongNotAskedImmediately(t *testing.T) {
+f := &fakeConn{}
+s := NewSession(f, nil)
+
+if !s.handleSelect(app.DestHiragana) {
+t.Fatal("start hiragana failed")
+}
+first := lastQuiz(t, f).Prompt
+
+// Answer wrongly (empty input counts as an attempt too, but use a wrong
+// non-empty reading so the kana enters the retry pool).
+if !s.handleAnswer("__wrong__") {
+t.Fatal("wrong answer failed")
+}
+if q := lastQuiz(t, f); q.Correct == nil || *q.Correct {
+t.Fatalf("expected wrong-answer feedback, got %+v", q)
+}
+// Continue to the next question.
+if !s.handleAnswer("") {
+t.Fatal("continue after feedback failed")
+}
+q := lastQuiz(t, f)
+if q.Kind != "kana" {
+t.Fatalf("expected kana quiz, got %+v", q)
+}
+if q.Prompt == first {
+t.Fatalf("same kana asked immediately after a mistake: %q", first)
+}
+}
+
+// TestPhraseUnknownRetryNotImmediate extends the "unknown" guard: when the
+// user marks several phrases as unknown, the rotation keeps preferring the
+// retry pool but still never repeats the phrase just decided about.
+func TestPhraseUnknownRetryNotImmediate(t *testing.T) {
+f := &fakeConn{}
+s := NewSession(f, nil)
+
+if !s.handleSelect(app.DestPhrases) {
+t.Fatal("start phrases failed")
+}
+p1 := lastQuiz(t, f).Prompt
+if !s.handleAnswer("unknown") {
+t.Fatal("unknown #1 failed")
+}
+p2 := lastQuiz(t, f).Prompt
+if p2 == p1 {
+t.Fatalf("same phrase shown after \"unknown\": %q", p1)
+}
+if !s.handleAnswer("unknown") {
+t.Fatal("unknown #2 failed")
+}
+p3 := lastQuiz(t, f).Prompt
+if p3 == p2 {
+t.Fatalf("same phrase shown after \"unknown\": %q", p2)
+}
+// Both missed phrases are in the retry pool; the third card must be one
+// of them eventually, but never the just-shown one immediately.
+if !s.handleAnswer("unknown") {
+t.Fatal("unknown #3 failed")
+}
+p4 := lastQuiz(t, f).Prompt
+if p4 == p3 {
+t.Fatalf("same phrase shown after \"unknown\": %q", p3)
+}
+}
