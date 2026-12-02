@@ -125,6 +125,11 @@ type Session struct {
 	// re-ask (see askNextKana / askNextPhrase) and returns only after at
 	// least one other pending item was shown.
 	retryPool map[string]bool
+	// lastAsked remembers the most recently shown kana or phrase key. Even
+	// when the client re-renders a stale state, the server never sends the
+	// same prompt twice in a row, so a missed item cannot pop up again
+	// immediately with the "difficult material" badge.
+	lastAsked string
 }
 
 // NewSession wires an app.App around the given connection. It is separated
@@ -369,6 +374,7 @@ func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 	p := s.app.LoadProgress()
 	known := s.knownSet(sc.table, *sc.knownField(&p))
 	s.retryPool = map[string]bool{}
+	s.lastAsked = ""
 	if len(known) >= len(sc.table) {
 		s.stopQuiz()
 		return s.sendState(&State{
@@ -403,18 +409,16 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 		pool = retryLeft
 	}
 	// Never re-ask the kana the user just missed: move on to a different one
-	// so the repeated question does not pop up immediately (falling back to
-	// exclude only when it is the last unknown kana left).
-	if exclude != "" && len(pool) > 1 {
-		filtered := make([]string, 0, len(pool))
-		for _, k := range pool {
-			if k != exclude {
-				filtered = append(filtered, k)
-			}
-		}
-		if len(filtered) > 0 {
-			pool = filtered
-		}
+	// so the repeated question does not pop up immediately. The exclusion is
+	// unconditional (not "only when other candidates remain"): if the missed
+	// kana is the last pending one, the rotation finishes with the stats
+	// screen instead of showing it again right away — it returns after the
+	// next start or a reset, never as the immediate next card.
+	if exclude != "" {
+		pool = withoutKeys(pool, exclude)
+	}
+	if s.lastAsked != "" && len(pool) > 1 {
+		pool = withoutKeys(pool, s.lastAsked)
 	}
 	if len(pool) == 0 {
 		return s.showKanaStats(sc, known)
@@ -423,6 +427,7 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 	k := pool[0]
 
 	s.prompt = k
+	s.lastAsked = k
 	s.awaiting = awaitAnswer
 	return s.sendState(&State{
 		View:  ViewQuiz,
@@ -525,6 +530,17 @@ func wrongAnswerHint(answer string) string {
 	return "Неверно. Этот знак вернётся в очереди позже, но не сразу."
 }
 
+// withoutKeys returns a copy of pool with every occurrence of key removed.
+func withoutKeys(pool []string, key string) []string {
+	out := make([]string, 0, len(pool))
+	for _, k := range pool {
+		if k != key {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {
 	s.stopQuiz()
 
@@ -554,7 +570,10 @@ func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {
 
 const phrasePromptPrefix = "phrase:"
 
-func (s *Session) startPhrases() bool { return s.askNextPhrase(nil, "") }
+func (s *Session) startPhrases() bool {
+	s.lastAsked = ""
+	return s.askNextPhrase(nil, "")
+}
 
 // askNextPhrase picks the next phrase to show. exclude is the phrase the user
 // just decided about ("unknown"); it must never come back immediately — the
@@ -587,22 +606,29 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 		pool = retryLeft
 	}
 	// Never re-show the phrase the user just marked as unknown: pick another
-	// one from the pool so the rotation visibly moves forward.
-	if exclude != "" && len(pool) > 1 {
-		filtered := make([]string, 0, len(pool))
-		for _, k := range pool {
-			if k != exclude {
-				filtered = append(filtered, k)
-			}
-		}
-		if len(filtered) > 0 {
-			pool = filtered
-		}
+	// one from the pool so the rotation visibly moves forward. The exclusion
+	// is unconditional — if the missed phrase is the last unknown one, the
+	// flow ends with the "all done" screen instead of repeating it right
+	// away; it comes back only after a fresh start or a reset.
+	if exclude != "" {
+		pool = withoutKeys(pool, exclude)
+	}
+	if s.lastAsked != "" && len(pool) > 1 {
+		pool = withoutKeys(pool, s.lastAsked)
+	}
+	if len(pool) == 0 {
+		s.stopQuiz()
+		return s.sendState(&State{
+			View:  ViewDone,
+			Title: "Все фразы разобраны!",
+			Done:  &DoneInfo{Message: "Оставшиеся сложные фразы вернутся при следующем заходе."},
+		})
 	}
 	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
 	k := pool[0]
 
 	s.prompt = phrasePromptPrefix + k
+	s.lastAsked = k
 	s.awaiting = awaitAnswer
 	return s.sendState(&State{
 		View:  ViewQuiz,
