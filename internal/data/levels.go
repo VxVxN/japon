@@ -124,25 +124,34 @@ func Levels(table map[string]string) []*Level {
 	return levels
 }
 
-// voicedOf returns the dakuten and handakuten kana belonging to a base row,
-// written in the same script as the table (hiragana or katakana). Only single
-// signs take the voicing marks by simple code-point arithmetic; the loop
-// (handakuten) forms need an explicit mapping because they live outside the
-// dakuten block of their script.
+// voicedOf returns the voiced (dakuten) and semi-voiced (handakuten) kana
+// belonging to a base row, written in the same script as the table (hiragana
+// or katakana). Two rows need special handling:
+//
+//   - The "ha" series shifts by one extra position in Unicode because は+1 is
+//     the standalone voiced sound mark ゛ (U+309B), not a syllable: the real
+//     kana are ば = は+4 and ぱ = は+5. The remaining four signs of the row
+//     take their dakuten at the usual +1.
+//   - Only ぷ/プ has a handakuten form beyond the ha row; it sits right after
+//     the regular dakuten counterpart of ふ/フ, at base+2.
+//
+// Every other sign takes its dakuten at base+1.
 func voicedOf(row []string, katakana bool) []string {
 	var out []string
 	for _, h := range row {
 		r := []rune(h)[0]
-		out = append(out, string(r+1)) // dakuten: ka->ga, ha->ba, ...
+		dakuten := r + 1
+		handakuten := rune(0)
 		switch r {
-		case '\u3046', '\u30a6':
-			// The handakuten loop sits far away from its base sign:
-			// ぷ (U+3077) / プ (U+30D7).
-			if katakana {
-				out = append(out, "\u30D7")
-			} else {
-				out = append(out, "\u3077")
-			}
+		case '\u306f', '\u30cf': // は / ハ
+			dakuten = r + 4    // ば (U+3070) / バ (U+30D0)
+			handakuten = r + 5 // ぱ (U+3071) / パ (U+30D1)
+		case '\u3075', '\u30d5': // ふ / フ
+			handakuten = r + 2 // ぷ (U+3077) / プ (U+30D7)
+		}
+		out = append(out, string(dakuten))
+		if handakuten != 0 {
+			out = append(out, string(handakuten))
 		}
 	}
 	return out
