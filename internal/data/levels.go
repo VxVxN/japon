@@ -26,9 +26,9 @@ var baseRows = [][]string{
 // Level describes one exercise level of a kana script.
 type Level struct {
 	Number  int               // 1-based level number
-	Label   string            // short label, e.g. "1 · あいうえお" or "3 · повторение"
+	Label   string            // short label, e.g. "1 · あいうえお" or "3 · тест"
 	Rows    []int             // 1-based indices of the gojuon rows covered
-	Review  bool              // true when the level only repeats earlier ones
+	Review  bool              // true when the level is a test over earlier ones
 	Kana    map[string]string // every kana of the level (incl. previously learned)
 	NewKana map[string]string // kana introduced by this level (nil on pure reviews)
 }
@@ -101,7 +101,7 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 		label := itoa(n) + " \u00b7 "
 		switch {
 		case review:
-			label += "\u043f\u043e\u0432\u0442\u043e\u0440\u0435\u043d\u0438\u0435"
+			label += "тест"
 			newKana = nil
 		default:
 			label += strings.Join(names, " + ")

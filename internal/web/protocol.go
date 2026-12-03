@@ -59,7 +59,7 @@ type State struct {
 type LevelCard struct {
 	Number   int    `json:"number"`
 	Label    string `json:"label"`
-	Review   bool   `json:"review,omitempty"`   // repetition of earlier levels
+	Review   bool   `json:"review,omitempty"`   // test over earlier levels
 	NewCount int    `json:"newCount,omitempty"` // kana introduced by this level
 	Known    int    `json:"known"`              // level kana already mastered
 	Total    int    `json:"total"`              // level kana total

@@ -309,7 +309,7 @@
       var name = (l.label || "").replace(/^\d+\s·\s*/, "");
       meta.appendChild(el("div", "lc-name", name || ("Уровень " + l.number)));
       var tags = el("div", "lc-tags");
-      if (l.review) tags.appendChild(el("span", "lc-tag tag-review", "повторение"));
+      if (l.review) tags.appendChild(el("span", "lc-tag tag-review", "тест"));
       else if (l.newCount > 0) tags.appendChild(el("span", "lc-tag tag-new", "+" + l.newCount + " новых"));
       if (l.done) tags.appendChild(el("span", "lc-tag tag-done", "пройдено"));
       meta.appendChild(tags);
@@ -331,7 +331,9 @@
         card.disabled = true;
         card.title = "Сначала пройдите предыдущий уровень";
       } else {
-        card.title = (l.done ? "Повторить уровень " : "Начать уровень ") + l.number;
+        card.title = l.review
+          ? (l.done ? "Пройти тест ещё раз" : "Пройти тест")
+          : ((l.done ? "Повторить уровень " : "Начать уровень ") + l.number);
         card.addEventListener("click", function () {
           sendAction("select", "level:" + list.section + ":" + l.number);
         });
@@ -627,6 +629,9 @@
             sendAction("select", "level:" + d.section + ":" + (d.level + 1));
           }));
         }
+        acts.appendChild(button("Пройти ещё раз", "reset", "", function () {
+          sendAction("select", "level:" + d.section + ":" + d.level);
+        }));
         acts.appendChild(button("К уровням", "book", d.levelDone && d.nextOpen ? "" : "btn-primary", function () {
           sendAction("select", "levels:" + d.section);
         }));

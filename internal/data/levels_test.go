@@ -113,8 +113,15 @@ func TestLevelsLabels(t *testing.T) {
 	if ls[0].Label != "1 · あいうえお" {
 		t.Errorf("unexpected first label: %q", ls[0].Label)
 	}
-	if ls[2].Label != "3 · повторение" {
+	if ls[2].Label != "3 · тест" {
 		t.Errorf("unexpected review label: %q", ls[2].Label)
+	}
+	if !ls[2].Review {
+		t.Error("level 3 should be a test over earlier rows")
+	}
+	kls := Levels(Katakana)
+	if kls[2].Label != "3 · тест" || !kls[2].Review {
+		t.Errorf("katakana review label: %q review=%v", kls[2].Label, kls[2].Review)
 	}
 }
 

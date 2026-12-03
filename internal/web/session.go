@@ -121,9 +121,12 @@ type Session struct {
 	// Level-based kana course state (see levelsFor / startLevel).
 	levelScr      *scriptSpec     // script of the running level course
 	levelNo       int             // current level number (0 = no level active)
-	levelKana     []string        // pending quiz pool of the level (unknown kana)
+	levelKana     []string        // pending quiz pool of the level
 	levelAll      map[string]bool // every kana the level covers
 	levelDoneFlag bool            // level completion was already persisted
+	levelReview   bool            // current level is a test over earlier rows
+	levelRetake   bool            // finished lesson played again: every sign is asked
+	levelPassed   map[string]bool // kana answered correctly in the current test or retake
 	studyCards    []string        // study-phase card order (kana keys)
 	studyIdx      int             // currently shown study card (0-based)
 
@@ -392,6 +395,9 @@ func (s *Session) stopQuiz() {
 	s.levelKana = nil
 	s.levelAll = nil
 	s.levelDoneFlag = false
+	s.levelReview = false
+	s.levelRetake = false
+	s.levelPassed = nil
 	s.studyCards = nil
 	s.studyIdx = 0
 }
@@ -568,22 +574,23 @@ func (s *Session) showLevels(sc *scriptSpec) bool {
 				k++
 			}
 		}
+		// A study level is done once every sign is known. A test is done only
+		// after the user passes it: the signs are already known from earlier
+		// lessons, so "all known" must not skip the test or unlock what follows.
+		// The progress bar of a test counts this test only. Signs answered in
+		// an earlier test do not fill a later one that has not been taken.
 		completed := k >= len(l.Kana) || p.LevelCompleted(sc.name, l.Number)
-		// A level unlocks when everything before it is completed; the first
-		// level is always open. Completed levels stay replayable.
-		locked := !completed && l.Number > 1
-		if locked {
-			prev := levels[l.Number-2]
-			pk := 0
-			for kk := range prev.Kana {
-				if known[kk] {
-					pk++
-				}
-			}
-			if pk >= len(prev.Kana) || p.LevelCompleted(sc.name, prev.Number) {
-				locked = false
+		if l.Review {
+			completed = p.LevelCompleted(sc.name, l.Number)
+			if completed {
+				k = len(l.Kana)
+			} else {
+				k = 0
 			}
 		}
+		// A level unlocks when everything before it is completed; the first
+		// level is always open. Completed levels stay replayable.
+		locked := !completed && l.Number > 1 && !s.levelUnlocked(sc, levels, known, p, l.Number)
 		newCount := 0
 		if l.NewKana != nil {
 			for kk := range l.NewKana {
@@ -643,6 +650,12 @@ func (s *Session) selectLevel(arg string) bool {
 		return s.showLevels(sc)
 	}
 	s.startLevel(sc, levels[n-1], known)
+	// A test asks for the readings straight away. A finished lesson does too:
+	// replaying it means answering every sign again, not browsing the cards
+	// that already show the readings.
+	if levels[n-1].Review || s.levelRetake {
+		return s.beginLevelQuiz()
+	}
 	return s.sendStudyState()
 }
 
@@ -654,6 +667,9 @@ func (s *Session) levelUnlocked(sc *scriptSpec, levels []*data.Level, known map[
 		return true
 	}
 	prev := levels[n-2]
+	if prev.Review {
+		return p.LevelCompleted(sc.name, prev.Number)
+	}
 	for kk := range prev.Kana {
 		if !known[kk] {
 			return p.LevelCompleted(sc.name, prev.Number)
@@ -674,6 +690,17 @@ func (s *Session) startLevel(sc *scriptSpec, l *data.Level, known map[string]boo
 		s.levelAll[kk] = true
 	}
 	s.levelDoneFlag = false
+	s.levelReview = l.Review
+	s.levelRetake = !l.Review && len(l.Kana) > 0
+	if s.levelRetake {
+		for kk := range l.Kana {
+			if !known[kk] {
+				s.levelRetake = false
+				break
+			}
+		}
+	}
+	s.levelPassed = map[string]bool{}
 	// Cards follow the gojuon learning order; previously known kana come last
 	// so the fresh material sits at the front of the study deck.
 	fresh, rest := []string{}, []string{}
@@ -753,21 +780,38 @@ func (s *Session) handleStudyAction(value string) bool {
 	return s.sendStudyState()
 }
 
+// levelAsksAll reports whether the running quiz must hear a correct answer
+// for every sign in this run. That is a test, and also a lesson the user
+// already finished and opened again.
+func (s *Session) levelAsksAll() bool {
+	return s.levelReview || s.levelRetake
+}
+
 // beginLevelQuiz transitions from the study phase to the quiz: the pending
 // pool is every level kana that is not known yet. A fully known level ends
 // immediately with the completion screen.
+//
+// A test, and a lesson being retaken, ask every sign. A sign leaves the pool
+// only after a correct answer in this run (levelPassed), not because it was
+// known before.
 func (s *Session) beginLevelQuiz() bool {
 	sc := s.levelScr
 	p := s.app.LoadProgress()
 	known := s.knownSet(sc.table, *sc.knownField(&p))
 	pool := make([]string, 0, len(s.levelAll))
 	for _, kk := range data.OrderKana(mapFromSet(s.levelAll), sc.name == "katakana") {
-		if !known[kk] {
+		if s.levelAsksAll() || !known[kk] {
 			pool = append(pool, kk)
 		}
 	}
 	if len(pool) == 0 {
 		return s.finishLevel(known)
+	}
+	if s.levelAsksAll() {
+		s.levelPassed = map[string]bool{}
+		s.askedTrack = map[string]bool{}
+		s.retryPool = map[string]bool{}
+		s.lastAsked = ""
 	}
 	s.levelKana = pool
 	return s.askNextLevelKana("")
@@ -791,9 +835,13 @@ func (s *Session) askNextLevelKana(exclude string) bool {
 	sc := s.levelScr
 	p := s.app.LoadProgress()
 	known := s.knownSet(sc.table, *sc.knownField(&p))
+	settled := known
+	if s.levelAsksAll() {
+		settled = s.levelPassed
+	}
 	pool := make([]string, 0, len(s.levelKana))
 	for _, kk := range s.levelKana {
-		if !known[kk] {
+		if !settled[kk] {
 			pool = append(pool, kk)
 		}
 	}
@@ -811,10 +859,16 @@ func (s *Session) askNextLevelKana(exclude string) bool {
 	s.lastAsked = k
 	s.trackKey(k)
 	s.awaiting = awaitAnswer
-	hint := fmt.Sprintf("Уровень %d · осталось %d из %d", s.levelNo, poolOfUnknown(s.levelKana, known), len(s.levelAll))
+	left := poolOfUnknown(s.levelKana, settled)
+	hint := fmt.Sprintf("Уровень %d · осталось %d из %d", s.levelNo, left, len(s.levelAll))
+	title := sc.title
+	if s.levelReview {
+		hint = fmt.Sprintf("Тест · осталось %d из %d", left, len(s.levelAll))
+		title = "Тест · " + sc.title
+	}
 	return s.sendState(&State{
 		View:  ViewQuiz,
-		Title: sc.title,
+		Title: title,
 		Back:  levelsPrefix + sc.name,
 		Quiz: &Quiz{
 			Kind:    "kana",
@@ -823,9 +877,27 @@ func (s *Session) askNextLevelKana(exclude string) bool {
 			Retry:   s.retryPool[k],
 			Section: sc.name,
 			Hint:    hint,
-			Table:   kanaTable(sc.table),
+			Table:   s.levelQuizTable(sc),
 		},
 	})
+}
+
+// levelQuizTitle is the screen title of a kana question. A test says so;
+// the free trainer and ordinary lessons keep the script name.
+func (s *Session) levelQuizTitle(sc *scriptSpec) string {
+	if s.levelReview {
+		return "Тест · " + sc.title
+	}
+	return sc.title
+}
+
+// levelQuizTable is the alphabet shown beside a lesson quiz. A test hides it:
+// the readings would sit next to the question the user is supposed to answer.
+func (s *Session) levelQuizTable(sc *scriptSpec) []KanaTableRow {
+	if s.levelReview {
+		return nil
+	}
+	return kanaTable(sc.table)
 }
 
 func poolOfUnknown(pool []string, known map[string]bool) int {
@@ -853,12 +925,30 @@ func (s *Session) finishLevel(preloadedKnown map[string]bool) bool {
 		known = s.knownSet(sc.table, *sc.knownField(&p))
 	}
 	allKnown := true
-	for kk := range s.levelAll {
-		if !known[kk] {
-			allKnown = false
-			break
+	passedAll := true
+	if s.levelAsksAll() {
+		for kk := range s.levelAll {
+			if !s.levelPassed[kk] {
+				passedAll = false
+				break
+			}
 		}
+		// A retaken lesson was already learned. A missed sign in this run
+		// does not wipe that: the lesson stays completed.
+		if s.levelReview {
+			allKnown = passedAll
+		}
+	} else {
+		for kk := range s.levelAll {
+			if !known[kk] {
+				allKnown = false
+				break
+			}
+		}
+		passedAll = allKnown
 	}
+	review := s.levelReview
+	retake := s.levelRetake
 	levelNo := s.levelNo
 	levels := s.scriptLevels(sc)
 	if allKnown && !s.levelDoneFlag {
@@ -877,14 +967,28 @@ func (s *Session) finishLevel(preloadedKnown map[string]bool) bool {
 	s.stopQuiz()
 	title := fmt.Sprintf("Уровень %d · %s", levelNo, sc.title)
 	msg := "Не все знаки уровня пока выучены — повторите уровень ещё раз."
-	if allKnown {
+	screenDone := allKnown
+	if review {
+		title = "Тест · " + sc.title
+		msg = "Тест не пройден — ответьте на все знаки верно."
+		if allKnown {
+			msg = "Тест пройден!"
+		}
+	} else if retake {
+		screenDone = passedAll
+		if passedAll {
+			msg = "Урок пройден ещё раз!"
+		} else {
+			msg = "В этот раз не все знаки отвечены верно. Урок можно пройти ещё раз."
+		}
+	} else if allKnown {
 		msg = "Все знаки уровня выучены! Уровень пройден."
 	}
 	return s.sendState(&State{
 		View:  ViewDone,
 		Title: title,
 		Back:  levelsPrefix + sc.name,
-		Done:  &DoneInfo{Message: msg, LevelDone: allKnown, NextOpen: nextOpen, Section: sc.name, Level: levelNo},
+		Done:  &DoneInfo{Message: msg, LevelDone: screenDone, NextOpen: nextOpen, Section: sc.name, Level: levelNo},
 	})
 }
 
@@ -1089,14 +1193,20 @@ func (s *Session) handleAnswer(value string) bool {
 	if correct {
 		known[s.prompt] = true
 		delete(s.retryPool, s.prompt)
+		if s.levelAsksAll() {
+			if s.levelPassed == nil {
+				s.levelPassed = map[string]bool{}
+			}
+			s.levelPassed[s.prompt] = true
+		}
 		*sc.knownField(&p) = sortedKeyList(known)
 		if err := s.app.SaveProgress(p); err != nil {
 			log.Printf("web: save progress: %v", err)
 		}
-		feedback = &State{View: ViewQuiz, Title: sc.title, Back: s.quizBack(sc), Quiz: &Quiz{
+		feedback = &State{View: ViewQuiz, Title: s.levelQuizTitle(sc), Back: s.quizBack(sc), Quiz: &Quiz{
 			Kind: "kana", Prompt: s.prompt, Translation: sc.table[s.prompt],
 			Hint: "Верно! Отлично!", Input: false, Correct: ptr(true), Section: sc.name,
-			Table: kanaTable(sc.table),
+			Table: s.levelQuizTable(sc),
 		}}
 		// Pause on the feedback screen so the user sees the result; the client
 		// shows a "Продолжить" button that sends another "answer" action.
@@ -1107,10 +1217,10 @@ func (s *Session) handleAnswer(value string) bool {
 	if strings.TrimSpace(answer) != "" {
 		s.retryPool[s.prompt] = true
 	}
-	feedback = &State{View: ViewQuiz, Title: sc.title, Back: s.quizBack(sc), Quiz: &Quiz{
+	feedback = &State{View: ViewQuiz, Title: s.levelQuizTitle(sc), Back: s.quizBack(sc), Quiz: &Quiz{
 		Kind: "kana", Prompt: s.prompt, Translation: sc.table[s.prompt],
 		Hint: wrongAnswerHint(answer), Input: false, Correct: ptr(false), Section: sc.name,
-		Table: kanaTable(sc.table),
+		Table: s.levelQuizTable(sc),
 	}}
 	// Pause on the feedback screen so the user sees the correct reading; the
 	// client shows a "Продолжить" button that sends another "answer" action.
