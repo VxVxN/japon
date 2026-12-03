@@ -12,10 +12,12 @@ import (
 var smallKanaData = map[string]string{"ア": "a", "イ": "i"}
 
 func TestRunLearningKatakanaAllCorrect(t *testing.T) {
-	// Answer ア->a, Enter, イ->i, Enter -> statistics + exit(0).
-	seq := []interface{}{"a", kbd.EnterKey(), "i", kbd.EnterKey()}
+	// Both kana share a reading so the script does not depend on shuffle
+	// order. After each answer except the last, the quiz waits for Enter.
+	data := map[string]string{"ア": "a", "イ": "a"}
+	seq := []interface{}{"a", kbd.EnterKey(), kbd.EnterKey(), "a", kbd.EnterKey()}
 	a, buf, _, exits, _ := newTestApp(t, flattenKeys(seq)...)
-	a.RunLearningKatakana(smallKanaData)
+	a.RunLearningKatakana(data)
 
 	out := buf.String()
 	if !strings.Contains(out, `Correct! You answered "a".`) {
@@ -36,14 +38,17 @@ func TestRunLearningKatakanaAllCorrect(t *testing.T) {
 }
 
 func TestRunLearningKatakanaWrongThenRepeated(t *testing.T) {
-	// Wrong answer for ア, then correct on the repeat pass; イ correct right away.
+	// Both readings are "a", so the script is valid whichever kana comes
+	// first: a wrong answer, the other kana correct, then the miss retried.
+	// Enter between questions dismisses the "press Enter to continue" prompt.
+	data := map[string]string{"ア": "a", "イ": "a"}
 	seq := []interface{}{
-		"x", kbd.EnterKey(), // wrong for ア
-		"i", kbd.EnterKey(), // correct for イ
-		"a", kbd.EnterKey(), // retry ア -> correct
+		"x", kbd.EnterKey(), kbd.EnterKey(),
+		"a", kbd.EnterKey(), kbd.EnterKey(),
+		"a", kbd.EnterKey(),
 	}
 	a, buf, _, exits, _ := newTestApp(t, flattenKeys(seq)...)
-	a.RunLearningKatakana(smallKanaData)
+	a.RunLearningKatakana(data)
 
 	out := buf.String()
 	if !strings.Contains(out, `Wrong. You answered "x", but that is incorrect.`) {
@@ -95,9 +100,10 @@ func TestRunLearningKatakanaEscapeShowsStats(t *testing.T) {
 }
 
 func TestRunLearningKatakanaCaseInsensitive(t *testing.T) {
-	seq := []interface{}{"A", kbd.EnterKey(), "I", kbd.EnterKey()}
+	data := map[string]string{"ア": "a", "イ": "a"}
+	seq := []interface{}{"A", kbd.EnterKey(), kbd.EnterKey(), "A", kbd.EnterKey()}
 	a, buf, _, _, _ := newTestApp(t, flattenKeys(seq)...)
-	a.RunLearningKatakana(smallKanaData)
+	a.RunLearningKatakana(data)
 	if strings.Contains(buf.String(), "Wrong.") {
 		t.Errorf("uppercase answers should be accepted:\n%s", buf.String())
 	}

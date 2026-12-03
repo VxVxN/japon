@@ -36,13 +36,10 @@ func (a *App) ReadLine() (text string, aborted bool) {
 	stoppedOnKey := false
 	var answered string
 	noAnswer := true
-	// A fresh line read starts clean: stale events left in the queue by an
-	// earlier interaction (e.g. the Enter that continued a feedback screen)
-	// must not be mistaken for this line's keys. Only ReadLine drains - the
-	// per-step listenOnce of the menu flows deliberately keeps the queued
-	// script intact between the steps of one interaction.
-	drainStale(a.Listener)
-	_ = a.listenOnce(func(k keys.Key) bool {
+	// Read until Enter or Escape. listenOnce is only for one-key menus;
+	// a line is many keys, and the queued script (tests, a closed session)
+	// must be consumed as this line's input rather than discarded.
+	_ = a.Listener.Listen(func(k keys.Key) bool {
 		switch k.Code {
 		case keys.Escape:
 			aborted = true
@@ -95,11 +92,9 @@ func (a *App) ReadLine() (text string, aborted bool) {
 // without the optional ListenOne probe (the real terminal, web watchers) fall
 // back to a regular Listen call, whose handler stops after the first event.
 func (a *App) listenOnce(h kbd.Handler) error {
-	// NOTE: no drainStale here. Menu-style flows (the phrase screens) feed one
-	// key per step and rely on the queued sequence staying intact between the
-	// steps of the same interaction; draining before every single key would
-	// wipe the whole remaining script before the first answer arrives. ReadLine
-	// still drains on its own before starting a fresh line read.
+	// Menu-style flows (the phrase screens) feed one key per step and rely on
+	// the queued sequence staying intact between the steps of the same
+	// interaction. ReadLine does not use this path: it listens until Enter.
 	if o, ok := a.Listener.(interface {
 		ListenOne(kbd.Handler) error
 	}); ok {
@@ -137,23 +132,6 @@ func (a *App) setAnswerSink(sink **string) func() {
 	prev := a.answerSink
 	a.answerSink = sink
 	return func() { a.answerSink = prev }
-}
-
-// drainStale forwards the DrainPending request to key sources that support it
-// (kbd.Fake via kbd.Watch, or a bare kbd.Fake). On a real terminal every
-// interaction installs a fresh listener and keys pressed in between arrive at
-// the next one; the fake sequence has no such buffering, so flows drain the
-// queue before reading an answer instead of replaying stale events into the
-// current prompt. Listeners without the probe (the real terminal, live web
-// sessions) are left untouched.
-func drainStale(l kbd.Listener) {
-	if d, ok := l.(interface{ DrainPending() }); ok {
-		d.DrainPending()
-		return
-	}
-	if w, ok := l.(interface{ Inner() kbd.Listener }); ok {
-		drainStale(w.Inner())
-	}
 }
 
 // sourceQuiet reports whether l is a key source that has run dry: it either
@@ -381,9 +359,11 @@ func (a *App) runKanaQuiz(scriptName string, data map[string]string, loadKnown f
 	nextKana := func() (k string, ok bool) {
 		if order == nil {
 			order = shuffledStringMap(data)
-			noteAsked(order[0])
-			return order[0], true
 		}
+		// Known kana (restored from a previous session) are never asked.
+		// The first card is chosen here too, so a kana that is already
+		// learned is not forced onto the screen just because the shuffle
+		// happened to put it first.
 		fresh := make([]string, 0, len(order))
 		for _, kk := range order {
 			if !known[kk] && !asked[kk] {

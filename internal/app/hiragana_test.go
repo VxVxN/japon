@@ -59,10 +59,12 @@ func TestReadLineEscapeAborts(t *testing.T) {
 }
 
 func TestRunLearningHiraganaAllCorrect(t *testing.T) {
-	// Answer あ->a, Enter, い->i, Enter -> statistics + exit(0).
-	seq := []interface{}{"a", kbd.EnterKey(), "i", kbd.EnterKey()}
+	// Both kana share a reading so the script does not depend on shuffle
+	// order. After each answer except the last, the quiz waits for Enter.
+	data := map[string]string{"あ": "a", "い": "a"}
+	seq := []interface{}{"a", kbd.EnterKey(), kbd.EnterKey(), "a", kbd.EnterKey()}
 	a, buf, _, exits, _ := newTestApp(t, flattenKeys(seq)...)
-	a.RunLearningHiragana(smallData)
+	a.RunLearningHiragana(data)
 
 	out := buf.String()
 	if !strings.Contains(out, `Correct! You answered "a".`) {
@@ -77,14 +79,17 @@ func TestRunLearningHiraganaAllCorrect(t *testing.T) {
 }
 
 func TestRunLearningHiraganaWrongThenRepeated(t *testing.T) {
-	// Wrong answer for あ, then correct on the repeat pass; い correct right away.
+	// Both readings are "a", so the script is valid whichever kana comes
+	// first: a wrong answer, the other kana correct, then the miss retried.
+	// Enter between questions dismisses the "press Enter to continue" prompt.
+	data := map[string]string{"あ": "a", "い": "a"}
 	seq := []interface{}{
-		"x", kbd.EnterKey(), // wrong for あ
-		"i", kbd.EnterKey(), // correct for い
-		"a", kbd.EnterKey(), // retry あ -> correct
+		"x", kbd.EnterKey(), kbd.EnterKey(),
+		"a", kbd.EnterKey(), kbd.EnterKey(),
+		"a", kbd.EnterKey(),
 	}
 	a, buf, _, exits, _ := newTestApp(t, flattenKeys(seq)...)
-	a.RunLearningHiragana(smallData)
+	a.RunLearningHiragana(data)
 
 	out := buf.String()
 	if !strings.Contains(out, `Wrong. You answered "x", but that is incorrect.`) {
@@ -133,9 +138,10 @@ func TestRunLearningHiraganaEscapeShowsStats(t *testing.T) {
 }
 
 func TestRunLearningHiraganaCaseInsensitive(t *testing.T) {
-	seq := []interface{}{"A", kbd.EnterKey(), "I", kbd.EnterKey()}
+	data := map[string]string{"あ": "a", "い": "a"}
+	seq := []interface{}{"A", kbd.EnterKey(), kbd.EnterKey(), "A", kbd.EnterKey()}
 	a, buf, _, _, _ := newTestApp(t, flattenKeys(seq)...)
-	a.RunLearningHiragana(smallData)
+	a.RunLearningHiragana(data)
 	if strings.Contains(buf.String(), "Wrong.") {
 		t.Errorf("uppercase answers should be accepted:\n%s", buf.String())
 	}

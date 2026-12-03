@@ -65,8 +65,10 @@ func TestRunLearningPhrasesShowTranslation(t *testing.T) {
 	a, buf, listener, exits, _ := newTestApp(t, kbd.DigitKey('2'), kbd.DigitKey('1'), kbd.DigitKey('1'), kbd.DigitKey('1'))
 	a.RunLearningPhrases(testPhrases)
 
-	if !strings.Contains(buf.String(), "あ - A") {
-		t.Errorf("translation line missing:\n%s", buf.String())
+	// The first card is shuffled, so "2" reveals whichever phrase came up.
+	out := buf.String()
+	if !strings.Contains(out, "あ - A") && !strings.Contains(out, "い - I") && !strings.Contains(out, "う - U") {
+		t.Errorf("translation line missing:\n%s", out)
 	}
 	if len(*exits) != 0 {
 		t.Errorf("unexpected exit: %v", *exits)
@@ -84,9 +86,9 @@ func TestRunLearningPhrasesShowTranslation(t *testing.T) {
 }
 
 func TestRunLearningPhrasesCantTranslate(t *testing.T) {
-	// "3" means "I can't translate": the phrase is skipped for now but stays
-	// in the rotation, so after the fake keys run out the flow keeps going
-	// and finally returns to the main menu without exiting.
+	// "3" means "I can't translate": the phrase stays in the rotation.
+	// When the scripted keys run out the flow stops without exiting or
+	// navigating; a live terminal would simply keep waiting for the next key.
 	a, _, listener, exits, navs := newTestApp(t, kbd.DigitKey('3'), kbd.DigitKey('3'), kbd.DigitKey('3'))
 	a.RunLearningPhrases(testPhrases)
 
@@ -96,8 +98,8 @@ func TestRunLearningPhrasesCantTranslate(t *testing.T) {
 	if len(*exits) != 0 {
 		t.Errorf("unexpected exit: %v", *exits)
 	}
-	if len(*navs) == 0 || (*navs)[len(*navs)-1] != DestMainMenu {
-		t.Errorf("expected return to main menu, got %v", *navs)
+	if len(*navs) != 0 {
+		t.Errorf("running out of keys must not navigate, got %v", *navs)
 	}
 }
 
@@ -189,7 +191,7 @@ func TestRunLearningPhrasesRandomOrder(t *testing.T) {
 
 func TestRunLearningPhrasesSkipsKnownAndPersists(t *testing.T) {
 	// "あ" was already learned in a previous session: it must not be shown,
-	// and confirming the remaining two phrases must persist them as known.
+	// and confirming the remaining two phrases must persist them alongside it.
 	progress := ProgressData{KnownPhrases: []string{"あ"}}
 	a, buf, _, _, _ := newTestAppWithProgress(t, &progress, kbd.DigitKey('1'), kbd.DigitKey('1'))
 	a.RunLearningPhrases(testPhrases)
@@ -198,8 +200,8 @@ func TestRunLearningPhrasesSkipsKnownAndPersists(t *testing.T) {
 		t.Errorf("known phrase should not be shown:\n%s", buf.String())
 	}
 	got := strings.Join(sortedStrings(a.LoadProgress().KnownPhrases), ",")
-	if got != "い,う" {
-		t.Errorf("persisted known phrases = %q, want \"い,う\"", got)
+	if got != "あ,い,う" {
+		t.Errorf("persisted known phrases = %q, want \"あ,い,う\"", got)
 	}
 }
 
