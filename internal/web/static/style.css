@@ -224,6 +224,8 @@ body {
 .back-btn { font-size: 13px; padding: 8px 12px; color: var(--dim); }
 .back-btn:hover { color: var(--ink); }
 .btn[disabled] { opacity: .45; cursor: default; pointer-events: none; }
+/* Author `display` on .btn would otherwise override the hidden attribute. */
+.btn[hidden] { display: none; }
 
 /* ---------- menu view ---------- */
 
@@ -264,6 +266,7 @@ body {
 }
 .menu-card .mc-icon .icon { width: 22px; height: 22px; }
 .menu-card .mc-label { font-size: 16px; font-weight: 600; }
+.menu-card .mc-hint { font-size: 13px; font-weight: 400; line-height: 1.4; color: var(--dim); }
 .menu-card.danger { border-color: rgba(255, 107, 107, .25); }
 .menu-card.danger:hover { border-color: rgba(255, 107, 107, .5); background: rgba(255, 107, 107, .07); }
 .menu-card.danger .mc-icon { color: var(--danger); }
@@ -312,6 +315,8 @@ body {
 .ic-book   { color: var(--info); }
 .ic-pencil { color: var(--gold); }
 .ic-kata   { color: var(--violet); }
+.ic-table  { color: var(--gold); }
+.ic-play   { color: var(--ok); }
 .ic-reset  { color: var(--dim); }
 
 /* ---------- levels view ---------- */
@@ -532,7 +537,9 @@ body {
   text-align: center;
   border-radius: 8px;
   white-space: nowrap;
+  cursor: pointer;
 }
+.kana-table td:hover { background: rgba(255, 209, 102, .1); }
 .kana-table td.current {
   background: rgba(255, 209, 102, .16);
   outline: 1px solid rgba(255, 209, 102, .5);
@@ -546,6 +553,56 @@ body {
   line-height: 1.2;
 }
 .kt-read { display: block; font-size: 11px; color: var(--dim); }
+
+/* Textbook kana chart: five vowel columns, one row per consonant series.
+   A cell is a button — pressing it speaks the sign. */
+.kana-chart { display: flex; flex-direction: column; gap: 6px; }
+.kana-chart-row {
+  display: grid;
+  grid-template-columns: 42px repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  align-items: stretch;
+}
+.kana-chart-label,
+.kana-chart-col {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  color: var(--dim);
+}
+.kana-chart-head { margin-bottom: 2px; }
+.kana-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 68px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, .22);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: transform .12s, border-color .15s, background .15s;
+}
+.kana-cell:hover {
+  border-color: rgba(255, 209, 102, .45);
+  background: rgba(255, 209, 102, .08);
+}
+.kana-cell:active { transform: scale(.97); }
+.kana-cell .kt-sym { font-size: clamp(22px, 3vw, 30px); }
+.kana-cell .kt-read { font-size: 12px; letter-spacing: .3px; }
+.kana-cell.empty {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
+  pointer-events: none;
+}
+.kana-cell.speak-warn { border-color: var(--warn); }
 
 .kana-hero {
   display: grid;

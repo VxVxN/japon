@@ -74,11 +74,12 @@
 
   function speakJapanese(text) {
     if (!text || !("speechSynthesis" in window)) return false;
-    if (!hasVoiceWith("ja")) {
-      // On Windows/Chrome, when only a Russian voice is installed the engine
-      // silently falls back to it and mangles the Japanese text. Refuse and
-      // let the UI show a hint instead of mispronouncing the phrase.
-      return !hasVoiceWith("ru");
+    var voices = window.speechSynthesis.getVoices() || [];
+    // Voices load asynchronously; an empty list is not "no Japanese voice".
+    // Only refuse when the engine would fall back to a Russian voice and
+    // mangle the Japanese text. Otherwise speak with lang ja-JP.
+    if (voices.length > 0 && !hasVoiceWith("ja") && hasVoiceWith("ru")) {
+      return false;
     }
     try { window.speechSynthesis.cancel(); } catch (e) {}
     var u = new SpeechSynthesisUtterance(String(text));
@@ -131,20 +132,39 @@
     var root = el("div", "view-in");
     screenEl.appendChild(root);
     viewTitle.textContent = state.title || "Japan learner";
-    backBtn.hidden = !(state.view === "menu" || state.view === "levels" ||
-                       state.view === "study" || state.view === "quiz" ||
-                       state.view === "stats" || state.view === "notice");
+    applyBack(state);
     renderProgress(state.progress);
 
     switch (state.view) {
       case "menu":   renderMenu(root, state); break;
       case "levels": renderLevels(root, state); break;
+      case "table":  renderTable(root, state); break;
       case "study":  renderStudy(root, state.study); break;
       case "quiz":   renderQuiz(root, state.quiz); break;
       case "stats":  renderStats(root, state.stats); break;
       case "done":   renderDone(root, state); break;
       case "notice": renderNotice(root, state.notice); break;
       default:       root.appendChild(el("p", "loading", "Неизвестный экран."));
+    }
+  }
+
+  // The header back button follows the destination the server put on the
+  // state: the main menu, the kana section hub, or the level list.
+  function applyBack(state) {
+    var dest = state.back || "";
+    backBtn.hidden = dest === "";
+    backBtn._dest = dest || "main";
+    var label = backBtn.querySelector("span");
+    var use = backBtn.querySelector("use");
+    if (dest.indexOf("levels:") === 0) {
+      if (label) label.textContent = "К уровням";
+      if (use) use.setAttribute("href", "#i-chevL");
+    } else if (dest.indexOf("section:") === 0) {
+      if (label) label.textContent = "К разделу";
+      if (use) use.setAttribute("href", "#i-chevL");
+    } else {
+      if (label) label.textContent = "В меню";
+      if (use) use.setAttribute("href", "#i-home");
     }
   }
 
@@ -171,9 +191,9 @@
     });
   }
 
-  // Open a kana section from the main menu: go straight to its level map,
-  // which is the entry point of the level course.
-  var kanaSectionDest = { hiragana: "levels:hiragana", katakana: "levels:katakana" };
+  // Open a kana section from the main menu: the section hub (table, lessons,
+  // trainer), not the level map directly.
+  var kanaSectionDest = { hiragana: "section:hiragana", katakana: "section:katakana" };
 
   function renderMenu(root, state) {
     if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
@@ -185,6 +205,7 @@
       ic.appendChild(icon(item.icon || "book", "ic-" + item.icon));
       card.appendChild(ic);
       card.appendChild(el("div", "mc-label", item.label));
+      if (item.hint) card.appendChild(el("div", "mc-hint", item.hint));
       var dest = kanaSectionDest[item.id] || item.id;
       card.addEventListener("click", function () { sendAction("select", dest); });
       grid.appendChild(card);
@@ -207,6 +228,49 @@
       });
       root.appendChild(rz);
     }
+  }
+
+  // ---------- kana chart ----------
+
+  // renderTable draws the textbook grid of one script. Every filled cell
+  // shows the sign and its reading; pressing the cell speaks the sign.
+  function renderTable(root, state) {
+    var chart = state.chart;
+    if (!chart) return;
+    if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
+
+    var grid = el("div", "kana-chart");
+    var head = el("div", "kana-chart-row kana-chart-head");
+    head.appendChild(el("div", "kana-chart-label", ""));
+    (chart.columns || []).forEach(function (col) {
+      head.appendChild(el("div", "kana-chart-col", col));
+    });
+    grid.appendChild(head);
+
+    (chart.rows || []).forEach(function (row) {
+      var line = el("div", "kana-chart-row");
+      line.appendChild(el("div", "kana-chart-label", row.label || ""));
+      (row.cells || []).forEach(function (cell) {
+        if (!cell.symbol) {
+          var gap = el("div", "kana-cell empty");
+          gap.setAttribute("aria-hidden", "true");
+          line.appendChild(gap);
+          return;
+        }
+        var b = el("button", "kana-cell");
+        b.type = "button";
+        b.title = "Произнести «" + cell.reading + "»";
+        b.setAttribute("aria-label", cell.symbol + ", " + cell.reading);
+        b.appendChild(el("span", "kt-sym", cell.symbol));
+        b.appendChild(el("span", "kt-read", cell.reading));
+        b.addEventListener("click", function () {
+          if (!speakJapanese(cell.symbol)) showSpeakHint(b);
+        });
+        line.appendChild(b);
+      });
+      grid.appendChild(line);
+    });
+    root.appendChild(grid);
   }
 
   // ---------- kana levels ----------
@@ -395,6 +459,10 @@
             td.appendChild(el("span", "kt-sym", cell.symbol));
             td.appendChild(el("span", "kt-read", cell.reading));
             if (cell.symbol === quiz.prompt) td.className = "current";
+            td.title = "Произнести «" + cell.reading + "»";
+            td.addEventListener("click", function () {
+              if (!speakJapanese(cell.symbol)) showSpeakHint(td);
+            });
             tr.appendChild(td);
           });
           tbody.appendChild(tr);
@@ -633,7 +701,7 @@
     };
   }
 
-  backBtn.addEventListener("click", function () { sendAction("select", "main"); });
+  backBtn.addEventListener("click", function () { sendAction("select", backBtn._dest || "main"); });
   quitBtn.addEventListener("click", function () { sendAction("select", "quit"); });
 
   connect();

@@ -68,6 +68,83 @@ var gojuonRows = [][]string{
 	{"ん"},
 }
 
+// ChartCell is one cell of the textbook kana chart. An empty Symbol is a gap
+// (the ya and wa rows are not a full five signs).
+type ChartCell struct {
+	Symbol  string
+	Reading string
+}
+
+// ChartRow is one consonant row of the textbook chart. Label is the reading
+// of the row's first sign ("a", "ka", "ga", …), which is what the row sounds
+// like. Cells always has five entries, one per vowel column.
+type ChartRow struct {
+	Label string
+	Cells []ChartCell
+}
+
+// GojuonColumns are the five vowel headings of the textbook chart.
+var GojuonColumns = []string{"a", "i", "u", "e", "o"}
+
+// gojuonChart is the textbook grid: five columns (a i u e o), voiced rows
+// split out from their base row. An empty string is a blank cell.
+var gojuonChart = [][]string{
+	{"あ", "い", "う", "え", "お"},
+	{"か", "き", "く", "け", "こ"},
+	{"が", "ぎ", "ぐ", "げ", "ご"},
+	{"さ", "し", "す", "せ", "そ"},
+	{"ざ", "じ", "ず", "ぜ", "ぞ"},
+	{"た", "ち", "つ", "て", "と"},
+	{"だ", "ぢ", "づ", "で", "ど"},
+	{"な", "に", "ぬ", "ね", "の"},
+	{"は", "ひ", "ふ", "へ", "ほ"},
+	{"ば", "び", "ぶ", "べ", "ぼ"},
+	{"ぱ", "ぴ", "ぷ", "ぺ", "ぽ"},
+	{"ま", "み", "む", "め", "も"},
+	{"や", "", "ゆ", "", "よ"},
+	{"ら", "り", "る", "れ", "ろ"},
+	{"わ", "", "", "", "を"},
+	{"ん", "", "", "", ""},
+}
+
+// GojuonChart lays a kana map out as the textbook grid (five vowel columns,
+// one row per consonant series). It is the reference table of a script: every
+// sign with the reading that is its sound. Blank cells stay blank.
+func GojuonChart(script map[string]string) []ChartRow {
+	katakana := isKatakanaSet(script)
+	rows := make([]ChartRow, 0, len(gojuonChart))
+	for _, row := range gojuonChart {
+		cells := make([]ChartCell, 0, len(row))
+		label := ""
+		for _, h := range row {
+			if h == "" {
+				cells = append(cells, ChartCell{})
+				continue
+			}
+			k := h
+			if katakana {
+				if mapped, ok := hiraToKata(h); ok {
+					k = mapped
+				}
+			}
+			reading, ok := script[k]
+			if !ok {
+				cells = append(cells, ChartCell{})
+				continue
+			}
+			if label == "" {
+				label = reading
+			}
+			cells = append(cells, ChartCell{Symbol: k, Reading: reading})
+		}
+		if label == "" {
+			continue
+		}
+		rows = append(rows, ChartRow{Label: label, Cells: cells})
+	}
+	return rows
+}
+
 // KanaTable lays a kana map out as rows of [symbol, reading] pairs following
 // the gojuon order. It is used to render the full alphabet table next to the
 // exercise in the web UI. Unknown kana are appended in sorted order.

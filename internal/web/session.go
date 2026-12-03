@@ -363,8 +363,11 @@ const (
 // ("levels:hiragana"); it is checked before levelPrefix because both share
 // the "level" word.
 const (
-	levelPrefix  = "level:"
-	levelsPrefix = "levels:"
+	levelPrefix   = "level:"
+	levelsPrefix  = "levels:"
+	sectionPrefix = "section:" // kana section menu: table / lessons / trainer
+	tablePrefix   = "table:"   // textbook chart of one script
+	drillPrefix   = "drill:"   // trainer over every symbol of one script
 )
 
 // stopQuiz clears any pending interaction state before switching views.
@@ -411,6 +414,36 @@ func (s *Session) handleSelect(dest string) bool {
 	if strings.HasPrefix(dest, levelPrefix) {
 		return s.selectLevel(strings.TrimPrefix(dest, levelPrefix))
 	}
+	// "section:<script>" is the hub of a kana section: table, lessons, trainer.
+	if strings.HasPrefix(dest, sectionPrefix) {
+		switch strings.TrimPrefix(dest, sectionPrefix) {
+		case "hiragana":
+			return s.showSection(&s.hiraScr)
+		case "katakana":
+			return s.showSection(&s.kataScr)
+		}
+		return s.sendState(s.menuState())
+	}
+	// "table:<script>" opens the textbook chart (every sign and its sound).
+	if strings.HasPrefix(dest, tablePrefix) {
+		switch strings.TrimPrefix(dest, tablePrefix) {
+		case "hiragana":
+			return s.showKanaTable(&s.hiraScr)
+		case "katakana":
+			return s.showKanaTable(&s.kataScr)
+		}
+		return s.sendState(s.menuState())
+	}
+	// "drill:<script>" starts the trainer over the whole syllabary.
+	if strings.HasPrefix(dest, drillPrefix) {
+		switch strings.TrimPrefix(dest, drillPrefix) {
+		case "hiragana":
+			return s.startKanaQuiz(&s.hiraScr)
+		case "katakana":
+			return s.startKanaQuiz(&s.kataScr)
+		}
+		return s.sendState(s.menuState())
+	}
 	switch dest {
 	case app.DestMainMenu:
 		s.stopQuiz()
@@ -444,6 +477,63 @@ func (s *Session) closeWithGoodbye() bool {
 	}})
 	s.Close()
 	return ok == nil
+}
+
+// showSection renders the hub of one kana script: the chart, the level
+// course, or the trainer that asks every symbol.
+func (s *Session) showSection(sc *scriptSpec) bool {
+	s.stopQuiz()
+	title := "Учим хирагану"
+	if sc.name == "katakana" {
+		title = "Учим катакану"
+	}
+	return s.sendState(&State{
+		View:     ViewMenu,
+		Title:    title,
+		Subtitle: "Таблица со звуками, уроки по рядам или тренажёр по всем символам",
+		Back:     app.DestMainMenu,
+		Menu: []MenuItem{
+			{ID: tablePrefix + sc.name, Label: "Таблица", Hint: "Все знаки и их звучание", Icon: "table"},
+			{ID: levelsPrefix + sc.name, Label: "Уроки", Hint: "Уровни по рядам гоудзюон", Icon: "pencil"},
+			{ID: drillPrefix + sc.name, Label: "Тренажёр", Hint: "Все символы вперемешку", Icon: "play"},
+		},
+	})
+}
+
+// showKanaTable renders the textbook chart of one script. Each cell carries
+// the sign and the reading that is its sound; the client speaks the sign.
+func (s *Session) showKanaTable(sc *scriptSpec) bool {
+	s.stopQuiz()
+	return s.sendState(&State{
+		View:     ViewTable,
+		Title:    "Таблица · " + sc.title,
+		Subtitle: "Нажмите на знак, чтобы услышать, как он звучит",
+		Back:     sectionPrefix + sc.name,
+		Chart:    kanaChart(sc),
+	})
+}
+
+// kanaChart builds the textbook grid (five vowel columns) for one script.
+func kanaChart(sc *scriptSpec) *KanaChart {
+	raw := data.GojuonChart(sc.table)
+	rows := make([]ChartRow, 0, len(raw))
+	for _, r := range raw {
+		cells := make([]ChartCell, len(r.Cells))
+		for i, c := range r.Cells {
+			cells[i] = ChartCell{Symbol: c.Symbol, Reading: c.Reading}
+		}
+		rows = append(rows, ChartRow{Label: r.Label, Cells: cells})
+	}
+	return &KanaChart{Section: sc.name, Columns: data.GojuonColumns, Rows: rows}
+}
+
+// quizBack is where the header back button leads during a kana exercise:
+// the level list while a lesson is running, otherwise the section hub.
+func (s *Session) quizBack(sc *scriptSpec) string {
+	if s.levelScr != nil {
+		return levelsPrefix + sc.name
+	}
+	return sectionPrefix + sc.name
 }
 
 // ---------- kana levels ----------
@@ -517,6 +607,7 @@ func (s *Session) showLevels(sc *scriptSpec) bool {
 		View:     ViewLevels,
 		Title:    "Уровни · " + sc.title,
 		Subtitle: "Сначала изучите знаки уровня, затем найдите нужное чтение",
+		Back:     sectionPrefix + sc.name,
 		Levels:   &LevelList{Section: sc.name, Levels: list},
 	})
 }
@@ -622,6 +713,7 @@ func (s *Session) sendStudyState() bool {
 	return s.sendState(&State{
 		View:  ViewStudy,
 		Title: sc.title,
+		Back:  levelsPrefix + sc.name,
 		Study: &StudyInfo{
 			Section:    sc.name,
 			Level:      s.levelNo,
@@ -723,6 +815,7 @@ func (s *Session) askNextLevelKana(exclude string) bool {
 	return s.sendState(&State{
 		View:  ViewQuiz,
 		Title: sc.title,
+		Back:  levelsPrefix + sc.name,
 		Quiz: &Quiz{
 			Kind:    "kana",
 			Prompt:  k,
@@ -790,6 +883,7 @@ func (s *Session) finishLevel(preloadedKnown map[string]bool) bool {
 	return s.sendState(&State{
 		View:  ViewDone,
 		Title: title,
+		Back:  levelsPrefix + sc.name,
 		Done:  &DoneInfo{Message: msg, LevelDone: allKnown, NextOpen: nextOpen, Section: sc.name, Level: levelNo},
 	})
 }
@@ -858,6 +952,7 @@ func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 		return s.sendState(&State{
 			View:  ViewDone,
 			Title: sc.title + " уже выучена",
+			Back:  sectionPrefix + sc.name,
 			Done:  &DoneInfo{Message: fmt.Sprintf("Вы знаете все %d знаков. Сбросьте прогресс, чтобы пройти ещё раз.", len(sc.table))},
 		})
 	}
@@ -917,6 +1012,7 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 	return s.sendState(&State{
 		View:  ViewQuiz,
 		Title: sc.title,
+		Back:  sectionPrefix + sc.name,
 		Quiz: &Quiz{
 			Kind:    "kana",
 			Prompt:  k,
@@ -997,7 +1093,7 @@ func (s *Session) handleAnswer(value string) bool {
 		if err := s.app.SaveProgress(p); err != nil {
 			log.Printf("web: save progress: %v", err)
 		}
-		feedback = &State{View: ViewQuiz, Title: sc.title, Quiz: &Quiz{
+		feedback = &State{View: ViewQuiz, Title: sc.title, Back: s.quizBack(sc), Quiz: &Quiz{
 			Kind: "kana", Prompt: s.prompt, Translation: sc.table[s.prompt],
 			Hint: "Верно! Отлично!", Input: false, Correct: ptr(true), Section: sc.name,
 			Table: kanaTable(sc.table),
@@ -1011,7 +1107,7 @@ func (s *Session) handleAnswer(value string) bool {
 	if strings.TrimSpace(answer) != "" {
 		s.retryPool[s.prompt] = true
 	}
-	feedback = &State{View: ViewQuiz, Title: sc.title, Quiz: &Quiz{
+	feedback = &State{View: ViewQuiz, Title: sc.title, Back: s.quizBack(sc), Quiz: &Quiz{
 		Kind: "kana", Prompt: s.prompt, Translation: sc.table[s.prompt],
 		Hint: wrongAnswerHint(answer), Input: false, Correct: ptr(false), Section: sc.name,
 		Table: kanaTable(sc.table),
@@ -1091,6 +1187,7 @@ func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {
 	return s.sendState(&State{
 		View:  ViewStats,
 		Title: "Статистика · " + sc.title,
+		Back:  sectionPrefix + sc.name,
 		Stats: &Stats{Correct: len(knownItems), Total: len(sc.table), Known: knownItems, Rest: restItems},
 	})
 }
@@ -1118,6 +1215,7 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 		return s.sendState(&State{
 			View:  ViewDone,
 			Title: "Все фразы выучены!",
+			Back:  app.DestMainMenu,
 			Done:  &DoneInfo{Message: fmt.Sprintf("Вы можете перевести все %d фраз. Отличная работа!", len(s.phraseTable))},
 		})
 	}
@@ -1155,6 +1253,7 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 		return s.sendState(&State{
 			View:  ViewDone,
 			Title: "Все фразы разобраны!",
+			Back:  app.DestMainMenu,
 			Done:  &DoneInfo{Message: "Оставшиеся сложные фразы вернутся при следующем заходе."},
 		})
 	}
@@ -1166,6 +1265,7 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 	return s.sendState(&State{
 		View:  ViewQuiz,
 		Title: "Фразы",
+		Back:  app.DestMainMenu,
 		Quiz: &Quiz{
 			Kind:    "phrase",
 			Prompt:  k,
@@ -1194,7 +1294,7 @@ func (s *Session) handlePhraseChoice(key, choice string) bool {
 		// one. The session remains in awaitAnswer for this phrase.
 		p := s.app.LoadProgress()
 		known := s.knownSet(s.phraseTable, p.KnownPhrases)
-		return s.sendState(&State{View: ViewQuiz, Title: "Фразы", Quiz: &Quiz{
+		return s.sendState(&State{View: ViewQuiz, Title: "Фразы", Back: app.DestMainMenu, Quiz: &Quiz{
 			Kind:        "phrase",
 			Prompt:      key,
 			Translation: value,
@@ -1239,6 +1339,7 @@ func (s *Session) startReset(label, detail string, sc *scriptSpec) bool {
 	return s.sendState(&State{
 		View:   ViewNotice,
 		Title:  "Сброс прогресса",
+		Back:   app.DestMainMenu,
 		Notice: &NoticeInfo{Message: "Прогресс по разделу «" + label + "» будет удалён: " + detail, Confirm: true},
 	})
 }
@@ -1254,7 +1355,7 @@ func (s *Session) handleConfirm(yes bool) bool {
 		p := s.app.LoadProgress()
 		*t.field(&p) = nil
 		if err := s.app.SaveProgress(p); err != nil {
-			return s.sendState(&State{View: ViewNotice, Title: "Ошибка",
+			return s.sendState(&State{View: ViewNotice, Title: "Ошибка", Back: app.DestMainMenu,
 				Notice: &NoticeInfo{Message: fmt.Sprintf("Не удалось сбросить прогресс: %v", err)}})
 		}
 		s.retryPool = map[string]bool{}

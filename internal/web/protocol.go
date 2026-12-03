@@ -27,6 +27,7 @@ const (
 const (
 	ViewMenu   = "menu"
 	ViewLevels = "levels" // kana level picker
+	ViewTable  = "table"  // full kana chart with a reading (sound) per sign
 	ViewStudy  = "study"  // study phase: symbols and readings before the quiz
 	ViewQuiz   = "quiz"
 	ViewStats  = "stats"
@@ -44,12 +45,14 @@ type State struct {
 	Menu     []MenuItem    `json:"menu,omitempty"`
 	Resets   []MenuItem    `json:"resets,omitempty"` // compact reset-progress buttons on the main menu
 	Levels   *LevelList    `json:"levels,omitempty"` // level picker of a kana section
+	Chart    *KanaChart    `json:"chart,omitempty"`  // textbook kana table (symbol + sound)
 	Study    *StudyInfo    `json:"study,omitempty"`  // study phase: symbols + readings before the quiz
 	Quiz     *Quiz         `json:"quiz,omitempty"`
 	Stats    *Stats        `json:"stats,omitempty"`
 	Done     *DoneInfo     `json:"done,omitempty"`
 	Notice   *NoticeInfo   `json:"notice,omitempty"`
 	Progress *ProgressInfo `json:"progress,omitempty"`
+	Back     string        `json:"back,omitempty"` // select destination of the header back button
 }
 
 // LevelCard is one exercise level of the kana level picker.
@@ -87,12 +90,34 @@ type StudyInfo struct {
 	Index      int         `json:"index"` // currently shown card (0-based)
 }
 
-// MenuItem is one card of the main menu.
+// MenuItem is one card of a menu (the main menu or a kana section menu).
 type MenuItem struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	Hint  string `json:"hint,omitempty"`
 	Icon  string `json:"icon"`
 	Style string `json:"style,omitempty"` // "" | "danger"
+}
+
+// KanaChart is the textbook table of one script: five vowel columns and one
+// row per consonant series. Each filled cell is a sign plus the reading that
+// is its sound; the client plays that sound when the cell is pressed.
+type KanaChart struct {
+	Section string     `json:"section"` // "hiragana" | "katakana"
+	Columns []string   `json:"columns"` // vowel headings: a i u e o
+	Rows    []ChartRow `json:"rows"`
+}
+
+// ChartRow is one consonant row of KanaChart.
+type ChartRow struct {
+	Label string      `json:"label"` // reading of the row's first sign ("ka", "ga", …)
+	Cells []ChartCell `json:"cells"`
+}
+
+// ChartCell is one sign of the chart. An empty Symbol is a gap in the row.
+type ChartCell struct {
+	Symbol  string `json:"symbol,omitempty"`
+	Reading string `json:"reading,omitempty"`
 }
 
 // Quiz is the current question of a learning flow.
