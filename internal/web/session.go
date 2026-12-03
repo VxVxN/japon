@@ -206,14 +206,6 @@ func NewSession(c conn, h *hub) *Session {
 	}
 
 	a := app.New()
-	// The web UI never writes terminal output and never exits the process:
-	// Out swallows any legacy flow text, Clean/Exit/NavigateTo are inert
-	// because the session drives its own state machine instead of the
-	// console flows.
-	a.Out = discardWriter{}
-	a.Clean = func() {}
-	a.Exit = func(int) {}
-	a.NavigateTo = func(string) {}
 	s.app = a
 
 	s.hiraScr = scriptSpec{
