@@ -34,6 +34,7 @@ const (
 	ViewDone       = "done"
 	ViewNotice     = "notice"
 	ViewPhraseList = "phrase-list" // every phrase, opened for translation and speech
+	ViewDict       = "dict"        // unique words collected from the phrases
 )
 
 // State is the full snapshot of the session shown in the browser. Every
@@ -53,6 +54,7 @@ type State struct {
 	Done       *DoneInfo     `json:"done,omitempty"`
 	Notice     *NoticeInfo   `json:"notice,omitempty"`
 	PhraseList *PhraseList   `json:"phraseList,omitempty"`
+	Dict       *WordList     `json:"dict,omitempty"`
 	Progress   *ProgressInfo `json:"progress,omitempty"`
 	Back       string        `json:"back,omitempty"` // select destination of the header back button
 }
@@ -106,6 +108,18 @@ type PhraseGroup struct {
 
 // PhraseItem is one Japanese phrase and its translation.
 type PhraseItem struct {
+	Text        string `json:"text"`
+	Translation string `json:"translation"`
+}
+
+// WordList is the dictionary of unique words gathered from the phrases.
+type WordList struct {
+	Words []WordItem `json:"words"`
+	Total int        `json:"total"` // how many unique words the dictionary holds
+}
+
+// WordItem is one dictionary entry: the Japanese word and its gloss.
+type WordItem struct {
 	Text        string `json:"text"`
 	Translation string `json:"translation"`
 }

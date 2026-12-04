@@ -364,6 +364,7 @@ const (
 	tablePrefix   = "table:"   // textbook chart of one script
 	drillPrefix   = "drill:"   // trainer over a whole script, or the phrase trainer
 	listPrefix    = "list:"    // reference list of every phrase
+	dictPrefix    = "dict:"    // unique words gathered from the phrases
 	phraseSection = "section:phrases"
 )
 
@@ -415,7 +416,7 @@ func (s *Session) handleSelect(dest string) bool {
 		return s.selectLevel(strings.TrimPrefix(dest, levelPrefix))
 	}
 	// "section:<name>" is a hub: the kana chart/lessons/trainer, or the
-	// phrases menu (trainer and the full list).
+	// phrases menu (trainer, the full list and the word dictionary).
 	if strings.HasPrefix(dest, sectionPrefix) {
 		switch strings.TrimPrefix(dest, sectionPrefix) {
 		case "hiragana":
@@ -432,6 +433,13 @@ func (s *Session) handleSelect(dest string) bool {
 	if strings.HasPrefix(dest, listPrefix) {
 		if strings.TrimPrefix(dest, listPrefix) == "phrases" {
 			return s.showPhraseList()
+		}
+		return s.sendState(s.menuState())
+	}
+	// "dict:phrases" opens the dictionary of unique words from the phrases.
+	if strings.HasPrefix(dest, dictPrefix) {
+		if strings.TrimPrefix(dest, dictPrefix) == "phrases" {
+			return s.showPhraseDict()
 		}
 		return s.sendState(s.menuState())
 	}
@@ -1334,17 +1342,19 @@ func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {
 const phrasePromptPrefix = "phrase:"
 
 // showPhraseSection is the hub opened from "Учим фразы": the trainer (the
-// flow that used to start immediately) and the full phrase list.
+// flow that used to start immediately), the full phrase list and the
+// dictionary of words those phrases are built from.
 func (s *Session) showPhraseSection() bool {
 	s.stopQuiz()
 	return s.sendState(&State{
 		View:     ViewMenu,
 		Title:    "Учим фразы",
-		Subtitle: "Тренажёр или полный список фраз",
+		Subtitle: "Тренажёр, список фраз или словарь слов из них",
 		Back:     app.DestMainMenu,
 		Menu: []MenuItem{
 			{ID: drillPrefix + "phrases", Label: "Тренажёр", Hint: "Отмечайте, можете ли перевести", Icon: "play"},
 			{ID: listPrefix + "phrases", Label: "Список фраз", Hint: "Перевод и озвучка по нажатию", Icon: "book"},
+			{ID: dictPrefix + "phrases", Label: "Словарь", Hint: wordCountLabel(len(data.PhraseDictionary())), Icon: "dict"},
 		},
 	})
 }
@@ -1387,6 +1397,44 @@ func phraseCatalog() *PhraseList {
 		groups = append(groups, PhraseGroup{Label: src.label, Items: items})
 	}
 	return &PhraseList{Groups: groups}
+}
+
+// showPhraseDict renders every unique word of the phrase tables. Speech is
+// handled in the browser; opening the dictionary does not mark anything learned.
+func (s *Session) showPhraseDict() bool {
+	s.stopQuiz()
+	words := data.PhraseDictionary()
+	items := make([]WordItem, len(words))
+	for i, w := range words {
+		items[i] = WordItem{Text: w.Text, Translation: w.Translation}
+	}
+	return s.sendState(&State{
+		View:     ViewDict,
+		Title:    "Словарь",
+		Subtitle: "Нажмите на слово, чтобы услышать его",
+		Back:     phraseSection,
+		Dict:     &WordList{Words: items, Total: len(items)},
+	})
+}
+
+// wordCountLabel is the dictionary counter, with the Russian plural of «слово».
+func wordCountLabel(n int) string {
+	return fmt.Sprintf("%d %s", n, ruPlural(n, "слово", "слова", "слов"))
+}
+
+func ruPlural(n int, one, few, many string) string {
+	n %= 100
+	if n >= 11 && n <= 14 {
+		return many
+	}
+	switch n % 10 {
+	case 1:
+		return one
+	case 2, 3, 4:
+		return few
+	default:
+		return many
+	}
 }
 
 func (s *Session) startPhrases() bool {

@@ -165,6 +165,7 @@
       case "done":        renderDone(root, state); break;
       case "notice":      renderNotice(root, state.notice); break;
       case "phrase-list": renderPhraseList(root, state); break;
+      case "dict":        renderDict(root, state); break;
       default:       root.appendChild(el("p", "loading", "Неизвестный экран."));
     }
   }
@@ -213,7 +214,8 @@
   }
 
   // Open a section hub from the main menu (kana: table, lessons, trainer;
-  // phrases: trainer and the full list) instead of starting practice at once.
+  // phrases: trainer, the full list and the word dictionary) instead of
+  // starting practice at once.
   var sectionDest = { hiragana: "section:hiragana", katakana: "section:katakana", phrases: "section:phrases" };
 
   function renderMenu(root, state) {
@@ -634,6 +636,48 @@
       sec.appendChild(list);
       root.appendChild(sec);
     });
+  }
+
+  // renderDict draws every unique word from the phrases. The gloss is always
+  // visible; a click speaks the Japanese word.
+  function renderDict(root, state) {
+    var dict = state.dict;
+    if (!dict) return;
+    var total = dict.total;
+    if (typeof total !== "number") total = (dict.words || []).length;
+    var count = el("div", "dict-count");
+    count.appendChild(el("span", "dict-count-num", String(total)));
+    count.appendChild(el("span", "dict-count-label", ruWords(total)));
+    root.appendChild(count);
+    if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
+    var grid = el("div", "dict-grid");
+    (dict.words || []).forEach(function (word) {
+      var card = el("button", "dict-card");
+      card.type = "button";
+      card.title = "Произнести слово";
+      var top = el("div", "dw-top");
+      top.appendChild(el("span", "dw-jp", word.text));
+      top.appendChild(icon("volume", "tiny"));
+      card.appendChild(top);
+      card.appendChild(el("span", "dw-tr", word.translation || ""));
+      card.addEventListener("click", function () {
+        if (!speakJapanese(word.text)) showSpeakHint(card);
+      });
+      grid.appendChild(card);
+    });
+    root.appendChild(grid);
+  }
+
+  function ruWords(n) {
+    var n100 = n % 100;
+    if (n100 >= 11 && n100 <= 14) return "слов";
+    switch (n % 10) {
+      case 1: return "слово";
+      case 2:
+      case 3:
+      case 4: return "слова";
+      default: return "слов";
+    }
   }
 
   function renderStats(root, stats) {

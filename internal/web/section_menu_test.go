@@ -105,8 +105,11 @@ func TestPhraseSectionMenu(t *testing.T) {
 	got := map[string]string{}
 	for _, it := range st.Menu {
 		got[it.ID] = it.Label
+		if it.ID == "dict:phrases" && it.Hint != wordCountLabel(len(data.PhraseDictionary())) {
+			t.Fatalf("dictionary hint = %q", it.Hint)
+		}
 	}
-	if got["drill:phrases"] != "Тренажёр" || got["list:phrases"] != "Список фраз" {
+	if got["drill:phrases"] != "Тренажёр" || got["list:phrases"] != "Список фраз" || got["dict:phrases"] != "Словарь" {
 		t.Fatalf("phrases menu = %+v", st.Menu)
 	}
 
@@ -136,6 +139,44 @@ func TestPhraseSectionMenu(t *testing.T) {
 	for text, translation := range want {
 		if seen[text] != translation {
 			t.Errorf("phrase %s: translation %q, want %q", text, seen[text], translation)
+		}
+	}
+
+	if !s.handleSelect("dict:phrases") {
+		t.Fatal("open phrase dictionary failed")
+	}
+	st = lastState(t, f)
+	if st.View != ViewDict || st.Dict == nil || st.Back != "section:phrases" {
+		t.Fatalf("expected phrase dictionary, got view %q back %q", st.View, st.Back)
+	}
+	if st.Dict.Total != len(st.Dict.Words) || st.Dict.Total == 0 {
+		t.Fatalf("dictionary counter = %d, words = %d", st.Dict.Total, len(st.Dict.Words))
+	}
+	dictSeen := map[string]string{}
+	for _, w := range st.Dict.Words {
+		if _, dup := dictSeen[w.Text]; dup {
+			t.Errorf("word listed twice: %s", w.Text)
+		}
+		dictSeen[w.Text] = w.Translation
+	}
+	for phrase := range data.AllPhrases() {
+		words, rest := data.TokenizePhrase(phrase)
+		if rest != "" {
+			t.Fatalf("phrase %q left uncovered text %q", phrase, rest)
+		}
+		for _, w := range words {
+			if dictSeen[w] == "" {
+				t.Errorf("phrase %q word %q missing from dictionary", phrase, w)
+			}
+		}
+	}
+	wantWords := data.PhraseDictionary()
+	if len(dictSeen) != len(wantWords) {
+		t.Fatalf("dictionary has %d words, catalog has %d", len(dictSeen), len(wantWords))
+	}
+	for _, w := range wantWords {
+		if dictSeen[w.Text] != w.Translation {
+			t.Errorf("word %s: translation %q, want %q", w.Text, dictSeen[w.Text], w.Translation)
 		}
 	}
 
