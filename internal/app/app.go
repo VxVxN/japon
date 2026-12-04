@@ -1,14 +1,8 @@
 package app
 
-import (
-	"test/internal/kbd"
-)
-
 // App bundles all external dependencies of the interactive flows so they can
 // be swapped out in unit tests.
 type App struct {
-	Listener kbd.Listener // source of key events
-
 	// Progress persistence hooks; tests replace them with in-memory fakes.
 	LoadProgress         func() ProgressData
 	SaveProgress         func(ProgressData) error
@@ -31,7 +25,6 @@ type App struct {
 // the caller (see cmd/japan/main.go) to dispatch named destinations.
 func New() *App {
 	return &App{
-		Listener:             kbd.Real{},
 		LoadProgress:         LoadProgress,
 		SaveProgress:         SaveProgress,
 		ResetProgress:        ResetProgress,

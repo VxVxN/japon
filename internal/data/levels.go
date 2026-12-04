@@ -43,13 +43,9 @@ type Level struct {
 //
 // A row whose voiced (dakuten/handakuten) kana exist in the table is taught
 // together with them, so the ga-/za-/da-/ba-/pa- signs join their base rows.
-//
-// The ha-row carries fifteen signs once ば/ぱ join は/ひ/ふ/へ/ほ, which is too
-// much for one study step, so such a row takes two consecutive levels — the
-// first twelve signs, then the rest — and its block skips the pair-repetition
-// because the following consolidation repeats both halves anyway:
-//
-//	9 = は-row part 1/2, 10 = は-row part 2/2, 11 = repeat(rows 1..6), ...
+// The ha-row is the largest: fifteen signs once ば/ぱ join は/ひ/ふ/へ/ほ, and
+// it is still one study step. Splitting it left a second level with only the
+// three leftover handakuten signs, which is too thin to be its own lesson.
 //
 // The schedule always ends with a final consolidation over every row of the
 // table, so even single-sign trailing rows like ん/ン get repeated at the end.
@@ -149,10 +145,10 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 	//	1=row1, 2=row2, 3=repeat(1+2), 4=row3, 5=row4, 6=repeat(3+4),
 	//	7=repeat(1..4), 8=row5, ...
 	//
-	// The ha-row carries fifteen signs once ば/ぱ join は/ひ/ふ/へ/ほ, which is too
-	// much for a single study step, so such a row takes two consecutive levels
-	// and its block skips the pair-repetition: the next consolidation repeats
-	// both halves anyway.
+	// A row larger than maxRowSize would be taught across consecutive levels and
+	// its block would skip the pair-repetition, because the next consolidation
+	// repeats both halves. No current row is that large: the ha-row's fifteen
+	// signs stay in one level.
 	learned := []int{}
 	for i := 0; i < len(baseRows); {
 		if len(baseRows)-i >= 2 {
@@ -184,8 +180,10 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 
 // maxRowSize is how many kana a single study level introduces at most. Rows
 // whose voiced series push them past this limit are split across two
-// consecutive levels (see levelsFor).
-const maxRowSize = 12
+// consecutive levels (see levelsFor). Fifteen covers the ha-row
+// (は/ひ/ふ/へ/ほ plus ば and ぱ), so that row stays one lesson instead of a
+// twelve-sign half followed by a three-sign remainder.
+const maxRowSize = 15
 
 // rowKana lists every kana of one base row in learning order: the plain signs,
 // then their dakuten counterparts, then the handakuten ones. It is the single
