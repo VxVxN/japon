@@ -109,8 +109,11 @@ func TestPhraseSectionMenu(t *testing.T) {
 			t.Fatalf("dictionary hint = %q", it.Hint)
 		}
 	}
-	if got["drill:phrases"] != "Тренажёр" || got["list:phrases"] != "Список фраз" || got["dict:phrases"] != "Словарь" {
+	if got["drill:phrases"] != "Тренажёр" || got["list:phrases"] != "Список фраз" || got["dialogues:phrases"] != "Диалоги" || got["dict:phrases"] != "Словарь" {
 		t.Fatalf("phrases menu = %+v", st.Menu)
+	}
+	if st.Menu[2].Hint != dialogueCountLabel(len(data.Dialogues())) {
+		t.Fatalf("dialogue hint = %q", st.Menu[2].Hint)
 	}
 
 	if !s.handleSelect("list:phrases") {
@@ -180,6 +183,33 @@ func TestPhraseSectionMenu(t *testing.T) {
 		}
 	}
 
+	if !s.handleSelect("dialogues:phrases") {
+		t.Fatal("open dialogues failed")
+	}
+	st = lastState(t, f)
+	if st.View != ViewDialogues || st.Dialogues == nil || st.Back != "section:phrases" {
+		t.Fatalf("expected dialogues, got view %q back %q", st.View, st.Back)
+	}
+	wantDialogues := data.Dialogues()
+	if len(st.Dialogues.Dialogues) != len(wantDialogues) {
+		t.Fatalf("screen has %d dialogues, catalog has %d", len(st.Dialogues.Dialogues), len(wantDialogues))
+	}
+	catalog := data.AllPhrases()
+	for i, d := range st.Dialogues.Dialogues {
+		want := wantDialogues[i]
+		if d.Title != want.Title || len(d.Lines) != len(want.Lines) {
+			t.Fatalf("dialogue %d = %q (%d lines), want %q (%d lines)", i, d.Title, len(d.Lines), want.Title, len(want.Lines))
+		}
+		for j, ln := range d.Lines {
+			if ln.Speaker != want.Lines[j].Speaker || ln.Text != want.Lines[j].Text {
+				t.Errorf("dialogue %q line %d = %s %q, want %s %q", d.Title, j, ln.Speaker, ln.Text, want.Lines[j].Speaker, want.Lines[j].Text)
+			}
+			if ln.Translation != catalog[ln.Text] || ln.Translation == "" {
+				t.Errorf("dialogue %q line %q translation %q", d.Title, ln.Text, ln.Translation)
+			}
+		}
+	}
+
 	if !s.handleSelect("drill:phrases") {
 		t.Fatal("start phrase trainer failed")
 	}
@@ -189,6 +219,90 @@ func TestPhraseSectionMenu(t *testing.T) {
 	}
 	if st = lastState(t, f); st.Back != "section:phrases" {
 		t.Fatalf("trainer back = %q", st.Back)
+	}
+}
+
+func TestDialogueProgress(t *testing.T) {
+	s, f, p := newTestSession(t)
+	p.KnownPhrases = []string{"こんにちは。"}
+
+	if !s.handleSelect("dialogues:phrases") {
+		t.Fatal("open dialogues failed")
+	}
+	st := lastState(t, f)
+	total := len(data.Dialogues())
+	if st.Progress == nil || st.Progress.DialoguesKnown != 0 || st.Progress.DialoguesTotal != total {
+		t.Fatalf("progress = %+v, want 0/%d", st.Progress, total)
+	}
+	for _, d := range st.Dialogues.Dialogues {
+		if d.Known {
+			t.Fatalf("dialogue %q starts known", d.Title)
+		}
+	}
+
+	title := data.Dialogues()[0].Title
+	if !s.handleSelect("dialogue-know:" + title) {
+		t.Fatal("mark dialogue failed")
+	}
+	st = lastState(t, f)
+	if st.View != ViewDialogues || st.Progress.DialoguesKnown != 1 || !st.Dialogues.Dialogues[0].Known {
+		t.Fatalf("after mark: view %q known %d card %+v", st.View, st.Progress.DialoguesKnown, st.Dialogues.Dialogues[0])
+	}
+	if len(p.KnownDialogues) != 1 || p.KnownDialogues[0] != title {
+		t.Fatalf("saved dialogues = %v", p.KnownDialogues)
+	}
+
+	if !s.handleSelect("dialogue-know:" + title) {
+		t.Fatal("unmark dialogue failed")
+	}
+	st = lastState(t, f)
+	if st.Progress.DialoguesKnown != 0 || st.Dialogues.Dialogues[0].Known {
+		t.Fatalf("after unmark: known %d card %v", st.Progress.DialoguesKnown, st.Dialogues.Dialogues[0].Known)
+	}
+
+	if !s.handleSelect("dialogue-know:нет такого") {
+		t.Fatal("unknown title should be ignored")
+	}
+	if len(p.KnownDialogues) != 0 {
+		t.Fatalf("unknown title was stored: %v", p.KnownDialogues)
+	}
+
+	if !s.handleSelect("dialogue-know:" + title) {
+		t.Fatal("mark again failed")
+	}
+	if !s.handleSelect("main") {
+		t.Fatal("menu failed")
+	}
+	st = lastState(t, f)
+	if st.Progress.DialoguesKnown != 1 {
+		t.Fatalf("menu progress known = %d", st.Progress.DialoguesKnown)
+	}
+	var saw bool
+	for _, it := range st.Resets {
+		if it.ID == "reset-dialogues" && it.Label == "Диалоги" {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Fatalf("reset menu = %+v", st.Resets)
+	}
+
+	if !s.handleSelect("reset-dialogues") {
+		t.Fatal("reset dialogues failed")
+	}
+	st = lastState(t, f)
+	if st.View != ViewNotice || st.Notice == nil || !st.Notice.Confirm {
+		t.Fatalf("expected confirm, got view %q notice %+v", st.View, st.Notice)
+	}
+	if !s.handleConfirm(true) {
+		t.Fatal("confirm reset failed")
+	}
+	st = lastState(t, f)
+	if st.Progress.DialoguesKnown != 0 || len(p.KnownDialogues) != 0 {
+		t.Fatalf("after reset known %d saved %v", st.Progress.DialoguesKnown, p.KnownDialogues)
+	}
+	if len(p.KnownPhrases) != 1 || p.KnownPhrases[0] != "こんにちは。" {
+		t.Fatalf("phrase progress was cleared: %v", p.KnownPhrases)
 	}
 }
 

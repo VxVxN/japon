@@ -36,12 +36,13 @@ func New() *App {
 
 // Navigation destination names used by the menus.
 const (
-	DestMainMenu      = "main"
-	DestPhrases       = "phrases"
-	DestHiragana      = "hiragana"
-	DestKatakana      = "katakana"
-	DestResetHiragana = "reset-hiragana"
-	DestResetKatakana = "reset-katakana"
-	DestResetPhrases  = "reset-phrases"
-	DestQuit          = "quit"
+	DestMainMenu       = "main"
+	DestPhrases        = "phrases"
+	DestHiragana       = "hiragana"
+	DestKatakana       = "katakana"
+	DestResetHiragana  = "reset-hiragana"
+	DestResetKatakana  = "reset-katakana"
+	DestResetPhrases   = "reset-phrases"
+	DestResetDialogues = "reset-dialogues"
+	DestQuit           = "quit"
 )

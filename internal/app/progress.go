@@ -21,6 +21,9 @@ type ProgressData struct {
 	// already confirmed they can translate. They are skipped in later runs of
 	// the phrases flow.
 	KnownPhrases []string `json:"known_phrases"`
+	// KnownDialogues lists the titles of dialogues the user marked as learned.
+	// They stay marked across sessions until the dialogue progress is reset.
+	KnownDialogues []string `json:"known_dialogues,omitempty"`
 	// CompletedLevelsHiragana / CompletedLevelsKatakana list the numbers of
 	// exercise levels the user has finished in the level-based kana courses.
 	// A level counts as completed once every kana it covers is known, so the
@@ -152,5 +155,13 @@ func ResetKatakanaProgress() error {
 func ResetPhrasesProgress() error {
 	p := LoadProgress()
 	p.KnownPhrases = nil
+	return SaveProgress(p)
+}
+
+// ResetDialoguesProgress clears only the saved dialogue marks, keeping kana
+// and phrase progress intact. A missing progress file is not an error.
+func ResetDialoguesProgress() error {
+	p := LoadProgress()
+	p.KnownDialogues = nil
 	return SaveProgress(p)
 }

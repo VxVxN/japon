@@ -35,6 +35,7 @@ const (
 	ViewNotice     = "notice"
 	ViewPhraseList = "phrase-list" // every phrase, opened for translation and speech
 	ViewDict       = "dict"        // unique words collected from the phrases
+	ViewDialogues  = "dialogues"   // short scenes built from the phrase catalog
 )
 
 // State is the full snapshot of the session shown in the browser. Every
@@ -54,6 +55,7 @@ type State struct {
 	Done       *DoneInfo     `json:"done,omitempty"`
 	Notice     *NoticeInfo   `json:"notice,omitempty"`
 	PhraseList *PhraseList   `json:"phraseList,omitempty"`
+	Dialogues  *DialogueList `json:"dialogues,omitempty"`
 	Dict       *WordList     `json:"dict,omitempty"`
 	Progress   *ProgressInfo `json:"progress,omitempty"`
 	Back       string        `json:"back,omitempty"` // select destination of the header back button
@@ -108,6 +110,26 @@ type PhraseGroup struct {
 
 // PhraseItem is one Japanese phrase and its translation.
 type PhraseItem struct {
+	Text        string `json:"text"`
+	Translation string `json:"translation"`
+}
+
+// DialogueList is the phrase-section scenes. Each line is a catalog phrase;
+// the client reveals the translation and speaks the Japanese text.
+type DialogueList struct {
+	Dialogues []DialogueCard `json:"dialogues"`
+}
+
+// DialogueCard is one titled exchange.
+type DialogueCard struct {
+	Title string         `json:"title"`
+	Lines []DialogueTurn `json:"lines"`
+	Known bool           `json:"known,omitempty"` // the user marked this dialogue learned
+}
+
+// DialogueTurn is one speaker's line.
+type DialogueTurn struct {
+	Speaker     string `json:"speaker"`
 	Text        string `json:"text"`
 	Translation string `json:"translation"`
 }
@@ -206,12 +228,14 @@ type NoticeInfo struct {
 
 // ProgressInfo carries the persisted learning totals for the sidebar.
 type ProgressInfo struct {
-	HiraganaKnown int `json:"hiraganaKnown"`
-	HiraganaTotal int `json:"hiraganaTotal"`
-	KatakanaKnown int `json:"katakanaKnown"`
-	KatakanaTotal int `json:"katakanaTotal"`
-	PhrasesKnown  int `json:"phrasesKnown"`
-	PhrasesTotal  int `json:"phrasesTotal"`
+	HiraganaKnown  int `json:"hiraganaKnown"`
+	HiraganaTotal  int `json:"hiraganaTotal"`
+	KatakanaKnown  int `json:"katakanaKnown"`
+	KatakanaTotal  int `json:"katakanaTotal"`
+	PhrasesKnown   int `json:"phrasesKnown"`
+	PhrasesTotal   int `json:"phrasesTotal"`
+	DialoguesKnown int `json:"dialoguesKnown"`
+	DialoguesTotal int `json:"dialoguesTotal"`
 }
 
 // action is one decoded browser action.

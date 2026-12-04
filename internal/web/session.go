@@ -315,12 +315,14 @@ func (s *Session) progressInfo() *ProgressInfo {
 		return n
 	}
 	return &ProgressInfo{
-		HiraganaKnown: count(p.KnownHiragana, s.hiraScr.table),
-		HiraganaTotal: len(s.hiraScr.table),
-		KatakanaKnown: count(p.KnownKatakana, s.kataScr.table),
-		KatakanaTotal: len(s.kataScr.table),
-		PhrasesKnown:  count(p.KnownPhrases, s.phraseTable),
-		PhrasesTotal:  len(s.phraseTable),
+		HiraganaKnown:  count(p.KnownHiragana, s.hiraScr.table),
+		HiraganaTotal:  len(s.hiraScr.table),
+		KatakanaKnown:  count(p.KnownKatakana, s.kataScr.table),
+		KatakanaTotal:  len(s.kataScr.table),
+		PhrasesKnown:   count(p.KnownPhrases, s.phraseTable),
+		PhrasesTotal:   len(s.phraseTable),
+		DialoguesKnown: count(p.KnownDialogues, dialogueTitleTable()),
+		DialoguesTotal: len(data.Dialogues()),
 	}
 }
 
@@ -338,6 +340,7 @@ func (s *Session) menuState() *State {
 		// compact row of small buttons under the menu instead of full cards.
 		Resets: []MenuItem{
 			{ID: app.DestResetPhrases, Label: "Фразы", Icon: "reset", Style: "danger"},
+			{ID: app.DestResetDialogues, Label: "Диалоги", Icon: "reset", Style: "danger"},
 			{ID: app.DestResetHiragana, Label: "Хирагана", Icon: "reset", Style: "danger"},
 			{ID: app.DestResetKatakana, Label: "Катакана", Icon: "reset", Style: "danger"},
 		},
@@ -358,14 +361,16 @@ const (
 // ("levels:hiragana"); it is checked before levelPrefix because both share
 // the "level" word.
 const (
-	levelPrefix   = "level:"
-	levelsPrefix  = "levels:"
-	sectionPrefix = "section:" // section menu: kana hub, or the phrases hub
-	tablePrefix   = "table:"   // textbook chart of one script
-	drillPrefix   = "drill:"   // trainer over a whole script, or the phrase trainer
-	listPrefix    = "list:"    // reference list of every phrase
-	dictPrefix    = "dict:"    // unique words gathered from the phrases
-	phraseSection = "section:phrases"
+	levelPrefix        = "level:"
+	levelsPrefix       = "levels:"
+	sectionPrefix      = "section:"       // section menu: kana hub, or the phrases hub
+	tablePrefix        = "table:"         // textbook chart of one script
+	drillPrefix        = "drill:"         // trainer over a whole script, or the phrase trainer
+	listPrefix         = "list:"          // reference list of every phrase
+	dictPrefix         = "dict:"          // unique words gathered from the phrases
+	dialogPrefix       = "dialogues:"     // scenes composed from the phrase catalog
+	dialogueKnowPrefix = "dialogue-know:" // toggle one dialogue's learned mark
+	phraseSection      = "section:phrases"
 )
 
 // stopQuiz clears any pending interaction state before switching views.
@@ -416,7 +421,7 @@ func (s *Session) handleSelect(dest string) bool {
 		return s.selectLevel(strings.TrimPrefix(dest, levelPrefix))
 	}
 	// "section:<name>" is a hub: the kana chart/lessons/trainer, or the
-	// phrases menu (trainer, the full list and the word dictionary).
+	// phrases menu (trainer, the full list, dialogues and the word dictionary).
 	if strings.HasPrefix(dest, sectionPrefix) {
 		switch strings.TrimPrefix(dest, sectionPrefix) {
 		case "hiragana":
@@ -442,6 +447,17 @@ func (s *Session) handleSelect(dest string) bool {
 			return s.showPhraseDict()
 		}
 		return s.sendState(s.menuState())
+	}
+	// "dialogues:phrases" opens scenes built from the phrase catalog.
+	if strings.HasPrefix(dest, dialogPrefix) {
+		if strings.TrimPrefix(dest, dialogPrefix) == "phrases" {
+			return s.showDialogues()
+		}
+		return s.sendState(s.menuState())
+	}
+	// "dialogue-know:<title>" toggles the learned mark of one dialogue.
+	if strings.HasPrefix(dest, dialogueKnowPrefix) {
+		return s.toggleDialogueKnown(strings.TrimPrefix(dest, dialogueKnowPrefix))
 	}
 	// "table:<script>" opens the textbook chart (every sign and its sound).
 	if strings.HasPrefix(dest, tablePrefix) {
@@ -483,6 +499,8 @@ func (s *Session) handleSelect(dest string) bool {
 		return s.startReset("Катакана", "все выученные знаки и пройденные уровни будут сброшены.", &s.kataScr)
 	case app.DestResetPhrases:
 		return s.startReset("Фразы", "все выученные фразы будут снова показаны.", nil)
+	case app.DestResetDialogues:
+		return s.startResetDialogues()
 	default:
 		return s.sendState(s.menuState())
 	}
@@ -1342,18 +1360,19 @@ func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {
 const phrasePromptPrefix = "phrase:"
 
 // showPhraseSection is the hub opened from "Учим фразы": the trainer (the
-// flow that used to start immediately), the full phrase list and the
-// dictionary of words those phrases are built from.
+// flow that used to start immediately), the full phrase list, dialogues
+// composed from those phrases, and the dictionary of their words.
 func (s *Session) showPhraseSection() bool {
 	s.stopQuiz()
 	return s.sendState(&State{
 		View:     ViewMenu,
 		Title:    "Учим фразы",
-		Subtitle: "Тренажёр, список фраз или словарь слов из них",
+		Subtitle: "Тренажёр, список, диалоги или словарь слов из фраз",
 		Back:     app.DestMainMenu,
 		Menu: []MenuItem{
 			{ID: drillPrefix + "phrases", Label: "Тренажёр", Hint: "Отмечайте, можете ли перевести", Icon: "play"},
 			{ID: listPrefix + "phrases", Label: "Список фраз", Hint: "Перевод и озвучка по нажатию", Icon: "book"},
+			{ID: dialogPrefix + "phrases", Label: "Диалоги", Hint: dialogueCountLabel(len(data.Dialogues())), Icon: "chat"},
 			{ID: dictPrefix + "phrases", Label: "Словарь", Hint: wordCountLabel(len(data.PhraseDictionary())), Icon: "dict"},
 		},
 	})
@@ -1399,6 +1418,78 @@ func phraseCatalog() *PhraseList {
 	return &PhraseList{Groups: groups}
 }
 
+// showDialogues renders the scenes composed from the phrase catalog.
+// Opening a line is handled in the browser: it reveals the translation and
+// speaks the Japanese text.
+func (s *Session) showDialogues() bool {
+	s.stopQuiz()
+	catalog := data.AllPhrases()
+	known := s.knownSet(dialogueTitleTable(), s.app.LoadProgress().KnownDialogues)
+	src := data.Dialogues()
+	cards := make([]DialogueCard, len(src))
+	for i, d := range src {
+		lines := make([]DialogueTurn, len(d.Lines))
+		for j, ln := range d.Lines {
+			lines[j] = DialogueTurn{Speaker: ln.Speaker, Text: ln.Text, Translation: catalog[ln.Text]}
+		}
+		cards[i] = DialogueCard{Title: d.Title, Lines: lines, Known: known[d.Title]}
+	}
+	return s.sendState(&State{
+		View:      ViewDialogues,
+		Title:     "Диалоги",
+		Subtitle:  "Разверните диалог и отметьте, если он выучен",
+		Back:      phraseSection,
+		Dialogues: &DialogueList{Dialogues: cards},
+	})
+}
+
+// toggleDialogueKnown flips the learned mark of one catalog dialogue and
+// redraws the list. An unknown title is ignored.
+func (s *Session) toggleDialogueKnown(title string) bool {
+	titles := dialogueTitleTable()
+	if _, ok := titles[title]; !ok {
+		return s.showDialogues()
+	}
+	p := s.app.LoadProgress()
+	known := s.knownSet(titles, p.KnownDialogues)
+	if known[title] {
+		delete(known, title)
+	} else {
+		known[title] = true
+	}
+	p.KnownDialogues = sortedKeyList(known)
+	if err := s.app.SaveProgress(p); err != nil {
+		log.Printf("web: save progress: %v", err)
+	}
+	return s.showDialogues()
+}
+
+// dialogueTitleTable is the set of dialogue titles, used both to count
+// progress and to reject marks for titles that are not in the catalog.
+func dialogueTitleTable() map[string]string {
+	src := data.Dialogues()
+	out := make(map[string]string, len(src))
+	for _, d := range src {
+		out[d.Title] = d.Title
+	}
+	return out
+}
+
+func (s *Session) startResetDialogues() bool {
+	s.stopQuiz()
+	s.pendingReset = &resetTarget{
+		label: "Диалоги",
+		field: func(p *app.ProgressData) *[]string { return &p.KnownDialogues },
+	}
+	s.awaiting = awaitConfirm
+	return s.sendState(&State{
+		View:   ViewNotice,
+		Title:  "Сброс прогресса",
+		Back:   app.DestMainMenu,
+		Notice: &NoticeInfo{Message: "Прогресс по разделу «Диалоги» будет удалён: все отмеченные диалоги снова станут невыученными.", Confirm: true},
+	})
+}
+
 // showPhraseDict renders every unique word of the phrase tables. Speech is
 // handled in the browser; opening the dictionary does not mark anything learned.
 func (s *Session) showPhraseDict() bool {
@@ -1420,6 +1511,10 @@ func (s *Session) showPhraseDict() bool {
 // wordCountLabel is the dictionary counter, with the Russian plural of «слово».
 func wordCountLabel(n int) string {
 	return fmt.Sprintf("%d %s", n, ruPlural(n, "слово", "слова", "слов"))
+}
+
+func dialogueCountLabel(n int) string {
+	return fmt.Sprintf("%d %s из фраз", n, ruPlural(n, "диалог", "диалога", "диалогов"))
 }
 
 func ruPlural(n int, one, few, many string) string {

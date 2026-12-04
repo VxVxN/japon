@@ -14,6 +14,9 @@
   var progressEl = document.getElementById("progress");
 
   var ws = null;
+  // Titles of dialogues the user has unfolded. A learned-mark round trip
+  // redraws the screen, and this set puts the same dialogues back open.
+  var openDialogues = {};
   var reconnectDelay = 1000;
   var sessionEnded = false;
   var lastState = null; // last state pushed by the server, reused for local re-render
@@ -165,6 +168,7 @@
       case "done":        renderDone(root, state); break;
       case "notice":      renderNotice(root, state.notice); break;
       case "phrase-list": renderPhraseList(root, state); break;
+      case "dialogues":   renderDialogues(root, state); break;
       case "dict":        renderDict(root, state); break;
       default:       root.appendChild(el("p", "loading", "Неизвестный экран."));
     }
@@ -196,7 +200,8 @@
     var rows = [
       ["Хирагана", p.hiraganaKnown, p.hiraganaTotal, ""],
       ["Катакана", p.katakanaKnown, p.katakanaTotal, "p-violet"],
-      ["Фразы", p.phrasesKnown, p.phrasesTotal, "p-blue"]
+      ["Фразы", p.phrasesKnown, p.phrasesTotal, "p-blue"],
+      ["Диалоги", p.dialoguesKnown, p.dialoguesTotal, "p-ok"]
     ];
     rows.forEach(function (r) {
       var row = el("div", "prog-row");
@@ -214,8 +219,8 @@
   }
 
   // Open a section hub from the main menu (kana: table, lessons, trainer;
-  // phrases: trainer, the full list and the word dictionary) instead of
-  // starting practice at once.
+  // phrases: trainer, the full list, dialogues and the word dictionary)
+  // instead of starting practice at once.
   var sectionDest = { hiragana: "section:hiragana", katakana: "section:katakana", phrases: "section:phrases" };
 
   function renderMenu(root, state) {
@@ -636,6 +641,85 @@
       sec.appendChild(list);
       root.appendChild(sec);
     });
+  }
+
+  // renderDialogues draws scenes built from the phrase catalog. Each scene
+  // stays folded until its title is opened; a click on a line then reveals
+  // the translation and speaks the Japanese text.
+  function renderDialogues(root, state) {
+    var catalog = state.dialogues;
+    if (!catalog) return;
+    if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
+
+    (catalog.dialogues || []).forEach(function (dlg) {
+      var linesSrc = dlg.lines || [];
+      var sec = el("details", "dialogue" + (dlg.known ? " known" : ""));
+      var head = el("summary", "dlg-head");
+      var titles = el("span", "dlg-head-text");
+      titles.appendChild(el("span", "dlg-title", dlg.title || "Диалог"));
+      titles.appendChild(el("span", "dlg-count", ruReplicas(linesSrc.length)));
+      head.appendChild(titles);
+      var side = el("span", "dlg-head-side");
+      if (dlg.known) side.appendChild(icon("check", "dlg-done"));
+      side.appendChild(icon("chevR", "dlg-chev"));
+      head.appendChild(side);
+      sec.appendChild(head);
+      sec.addEventListener("toggle", function () {
+        if (dlg.title) openDialogues[dlg.title] = sec.open;
+      });
+      if (dlg.title && openDialogues[dlg.title]) sec.open = true;
+
+      var lines = el("div", "dlg-lines");
+      linesSrc.forEach(function (line) {
+        var side = line.speaker === "Б" ? "b" : "a";
+        var wrap = el("div", "dlg-line speaker-" + side);
+        wrap.appendChild(el("span", "dlg-who", line.speaker || ""));
+        var row = el("button", "dlg-bubble");
+        row.type = "button";
+        row.setAttribute("aria-expanded", "false");
+        var main = el("div", "pr-main");
+        main.appendChild(el("span", "pr-jp", line.text));
+        main.appendChild(icon("volume", "tiny"));
+        row.appendChild(main);
+        row.addEventListener("click", function () {
+          if (!row.classList.contains("open")) {
+            row.classList.add("open");
+            row.setAttribute("aria-expanded", "true");
+            var tr = el("div", "pr-tr");
+            tr.appendChild(el("b", null, "Перевод: "));
+            tr.appendChild(document.createTextNode(line.translation || ""));
+            row.appendChild(tr);
+          }
+          if (!speakJapanese(line.text)) showSpeakHint(row);
+        });
+        wrap.appendChild(row);
+        lines.appendChild(wrap);
+      });
+      var mark = el("button", "btn dlg-know" + (dlg.known ? " known" : ""));
+      mark.type = "button";
+      mark.appendChild(icon("check"));
+      mark.appendChild(el("span", null, dlg.known ? "Выучено" : "Отметить выученным"));
+      mark.addEventListener("click", function () {
+        sendAction("select", "dialogue-know:" + (dlg.title || ""));
+      });
+      lines.appendChild(mark);
+      sec.appendChild(lines);
+      root.appendChild(sec);
+    });
+  }
+
+  function ruReplicas(n) {
+    var n100 = n % 100;
+    var word = "реплик";
+    if (n100 < 11 || n100 > 14) {
+      switch (n % 10) {
+        case 1: word = "реплика"; break;
+        case 2:
+        case 3:
+        case 4: word = "реплики"; break;
+      }
+    }
+    return n + " " + word;
   }
 
   // renderDict draws every unique word from the phrases. The gloss is always
