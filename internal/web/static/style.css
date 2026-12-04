@@ -717,6 +717,67 @@ body {
 }
 .translation b { color: var(--info); }
 
+/* ---------- phrase list ---------- */
+
+.phrase-group { margin-bottom: 22px; }
+.phrase-group h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.6px;
+  color: var(--dim);
+}
+.phrase-list { display: flex; flex-direction: column; gap: 8px; }
+.phrase-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  color: var(--ink);
+  background: rgba(255,255,255,.04);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color .2s, background .2s, transform .12s;
+}
+.phrase-row:hover {
+  background: rgba(255,255,255,.07);
+  border-color: var(--line-strong);
+}
+.phrase-row:active { transform: scale(.995); }
+.phrase-row.open {
+  border-color: rgba(122, 184, 255, .45);
+  background: rgba(122, 184, 255, .06);
+}
+.phrase-row.speak-warn { border-color: var(--warn); }
+.pr-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pr-jp {
+  font-family: "Noto Serif JP", serif;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.phrase-row .icon { color: var(--dim); flex: none; width: 18px; height: 18px; }
+.phrase-row.open .icon { color: var(--info); }
+.pr-tr {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.pr-tr b { color: var(--info); font-weight: 600; }
+
 /* ---------- speak (TTS) button ---------- */
 
 .speak-row { margin: -8px 0 18px; }

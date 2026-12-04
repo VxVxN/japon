@@ -360,9 +360,11 @@ const (
 const (
 	levelPrefix   = "level:"
 	levelsPrefix  = "levels:"
-	sectionPrefix = "section:" // kana section menu: table / lessons / trainer
+	sectionPrefix = "section:" // section menu: kana hub, or the phrases hub
 	tablePrefix   = "table:"   // textbook chart of one script
-	drillPrefix   = "drill:"   // trainer over every symbol of one script
+	drillPrefix   = "drill:"   // trainer over a whole script, or the phrase trainer
+	listPrefix    = "list:"    // reference list of every phrase
+	phraseSection = "section:phrases"
 )
 
 // stopQuiz clears any pending interaction state before switching views.
@@ -412,13 +414,24 @@ func (s *Session) handleSelect(dest string) bool {
 	if strings.HasPrefix(dest, levelPrefix) {
 		return s.selectLevel(strings.TrimPrefix(dest, levelPrefix))
 	}
-	// "section:<script>" is the hub of a kana section: table, lessons, trainer.
+	// "section:<name>" is a hub: the kana chart/lessons/trainer, or the
+	// phrases menu (trainer and the full list).
 	if strings.HasPrefix(dest, sectionPrefix) {
 		switch strings.TrimPrefix(dest, sectionPrefix) {
 		case "hiragana":
 			return s.showSection(&s.hiraScr)
 		case "katakana":
 			return s.showSection(&s.kataScr)
+		case "phrases":
+			return s.showPhraseSection()
+		}
+		return s.sendState(s.menuState())
+	}
+	// "list:phrases" opens the reference list (translation and speech live
+	// in the client; nothing is marked learned from this screen).
+	if strings.HasPrefix(dest, listPrefix) {
+		if strings.TrimPrefix(dest, listPrefix) == "phrases" {
+			return s.showPhraseList()
 		}
 		return s.sendState(s.menuState())
 	}
@@ -432,13 +445,15 @@ func (s *Session) handleSelect(dest string) bool {
 		}
 		return s.sendState(s.menuState())
 	}
-	// "drill:<script>" starts the trainer over the whole syllabary.
+	// "drill:<name>" starts a trainer: every symbol of one script, or phrases.
 	if strings.HasPrefix(dest, drillPrefix) {
 		switch strings.TrimPrefix(dest, drillPrefix) {
 		case "hiragana":
 			return s.startKanaQuiz(&s.hiraScr)
 		case "katakana":
 			return s.startKanaQuiz(&s.kataScr)
+		case "phrases":
+			return s.startPhrases()
 		}
 		return s.sendState(s.menuState())
 	}
@@ -1318,10 +1333,65 @@ func (s *Session) showKanaStats(sc *scriptSpec, known map[string]bool) bool {
 
 const phrasePromptPrefix = "phrase:"
 
+// showPhraseSection is the hub opened from "Учим фразы": the trainer (the
+// flow that used to start immediately) and the full phrase list.
+func (s *Session) showPhraseSection() bool {
+	s.stopQuiz()
+	return s.sendState(&State{
+		View:     ViewMenu,
+		Title:    "Учим фразы",
+		Subtitle: "Тренажёр или полный список фраз",
+		Back:     app.DestMainMenu,
+		Menu: []MenuItem{
+			{ID: drillPrefix + "phrases", Label: "Тренажёр", Hint: "Отмечайте, можете ли перевести", Icon: "play"},
+			{ID: listPrefix + "phrases", Label: "Список фраз", Hint: "Перевод и озвучка по нажатию", Icon: "book"},
+		},
+	})
+}
+
+// showPhraseList renders every phrase. Opening a row is handled in the
+// browser: it reveals the translation and speaks the Japanese text.
+func (s *Session) showPhraseList() bool {
+	s.stopQuiz()
+	return s.sendState(&State{
+		View:       ViewPhraseList,
+		Title:      "Список фраз",
+		Subtitle:   "Нажмите на фразу, чтобы увидеть перевод и услышать её",
+		Back:       phraseSection,
+		PhraseList: phraseCatalog(),
+	})
+}
+
+// phraseCatalog groups the phrase tables in a stable order for the list.
+func phraseCatalog() *PhraseList {
+	sources := []struct {
+		label string
+		table map[string]string
+	}{
+		{"Приветствия", data.CommonPhrases},
+		{"Еда", data.FoodPhrases},
+		{"Одежда", data.ClothesPhrases},
+		{"Разное", data.EtcPhrases},
+	}
+	groups := make([]PhraseGroup, 0, len(sources))
+	for _, src := range sources {
+		keys := make([]string, 0, len(src.table))
+		for k := range src.table {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		items := make([]PhraseItem, len(keys))
+		for i, k := range keys {
+			items[i] = PhraseItem{Text: k, Translation: src.table[k]}
+		}
+		groups = append(groups, PhraseGroup{Label: src.label, Items: items})
+	}
+	return &PhraseList{Groups: groups}
+}
+
 func (s *Session) startPhrases() bool {
-	// Fresh run: empty rotation deck and no stale "difficult" exclusions.
-	s.askedTrack = map[string]bool{}
-	s.lastAsked = ""
+	// Fresh run: drop any leftover quiz and start with an empty rotation.
+	s.stopQuiz()
 	return s.askNextPhrase(nil, "")
 }
 
@@ -1337,7 +1407,7 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 		return s.sendState(&State{
 			View:  ViewDone,
 			Title: "Все фразы выучены!",
-			Back:  app.DestMainMenu,
+			Back:  phraseSection,
 			Done:  &DoneInfo{Message: fmt.Sprintf("Вы можете перевести все %d фраз. Отличная работа!", len(s.phraseTable))},
 		})
 	}
@@ -1375,7 +1445,7 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 		return s.sendState(&State{
 			View:  ViewDone,
 			Title: "Все фразы разобраны!",
-			Back:  app.DestMainMenu,
+			Back:  phraseSection,
 			Done:  &DoneInfo{Message: "Оставшиеся сложные фразы вернутся при следующем заходе."},
 		})
 	}
@@ -1387,7 +1457,7 @@ func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
 	return s.sendState(&State{
 		View:  ViewQuiz,
 		Title: "Фразы",
-		Back:  app.DestMainMenu,
+		Back:  phraseSection,
 		Quiz: &Quiz{
 			Kind:    "phrase",
 			Prompt:  k,
@@ -1416,7 +1486,7 @@ func (s *Session) handlePhraseChoice(key, choice string) bool {
 		// one. The session remains in awaitAnswer for this phrase.
 		p := s.app.LoadProgress()
 		known := s.knownSet(s.phraseTable, p.KnownPhrases)
-		return s.sendState(&State{View: ViewQuiz, Title: "Фразы", Back: app.DestMainMenu, Quiz: &Quiz{
+		return s.sendState(&State{View: ViewQuiz, Title: "Фразы", Back: phraseSection, Quiz: &Quiz{
 			Kind:        "phrase",
 			Prompt:      key,
 			Translation: value,

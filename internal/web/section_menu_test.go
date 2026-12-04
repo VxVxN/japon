@@ -89,6 +89,68 @@ func TestKanaSectionMenu(t *testing.T) {
 	}
 }
 
+// TestPhraseSectionMenu checks the hub opened from "Учим фразы": the trainer
+// keeps the existing phrase quiz, and the list carries every phrase with its
+// translation.
+func TestPhraseSectionMenu(t *testing.T) {
+	s, f, _ := newTestSession(t)
+
+	if !s.handleSelect("section:phrases") {
+		t.Fatal("open phrases section failed")
+	}
+	st := lastState(t, f)
+	if st.View != ViewMenu || st.Back != "main" || st.Title != "Учим фразы" {
+		t.Fatalf("expected phrases menu, got view %q back %q title %q", st.View, st.Back, st.Title)
+	}
+	got := map[string]string{}
+	for _, it := range st.Menu {
+		got[it.ID] = it.Label
+	}
+	if got["drill:phrases"] != "Тренажёр" || got["list:phrases"] != "Список фраз" {
+		t.Fatalf("phrases menu = %+v", st.Menu)
+	}
+
+	if !s.handleSelect("list:phrases") {
+		t.Fatal("open phrase list failed")
+	}
+	st = lastState(t, f)
+	if st.View != ViewPhraseList || st.PhraseList == nil || st.Back != "section:phrases" {
+		t.Fatalf("expected phrase list, got view %q back %q", st.View, st.Back)
+	}
+	seen := map[string]string{}
+	for _, g := range st.PhraseList.Groups {
+		if g.Label == "" || len(g.Items) == 0 {
+			t.Fatalf("empty phrase group %+v", g)
+		}
+		for _, it := range g.Items {
+			if _, dup := seen[it.Text]; dup {
+				t.Errorf("phrase listed twice: %s", it.Text)
+			}
+			seen[it.Text] = it.Translation
+		}
+	}
+	want := data.AllPhrases()
+	if len(seen) != len(want) {
+		t.Fatalf("list has %d phrases, catalog has %d", len(seen), len(want))
+	}
+	for text, translation := range want {
+		if seen[text] != translation {
+			t.Errorf("phrase %s: translation %q, want %q", text, seen[text], translation)
+		}
+	}
+
+	if !s.handleSelect("drill:phrases") {
+		t.Fatal("start phrase trainer failed")
+	}
+	q := lastQuiz(t, f)
+	if q.Kind != "phrase" || q.Prompt == "" || data.AllPhrases()[q.Prompt] == "" {
+		t.Fatalf("trainer did not ask a phrase: %+v", q)
+	}
+	if st = lastState(t, f); st.Back != "section:phrases" {
+		t.Fatalf("trainer back = %q", st.Back)
+	}
+}
+
 func chartSymbols(t *testing.T, chart *KanaChart) map[string]string {
 	t.Helper()
 	out := map[string]string{}

@@ -25,34 +25,36 @@ const (
 
 // View kinds rendered by the client.
 const (
-	ViewMenu   = "menu"
-	ViewLevels = "levels" // kana level picker
-	ViewTable  = "table"  // full kana chart with a reading (sound) per sign
-	ViewStudy  = "study"  // study phase: symbols and readings before the quiz
-	ViewQuiz   = "quiz"
-	ViewStats  = "stats"
-	ViewDone   = "done"
-	ViewNotice = "notice"
+	ViewMenu       = "menu"
+	ViewLevels     = "levels" // kana level picker
+	ViewTable      = "table"  // full kana chart with a reading (sound) per sign
+	ViewStudy      = "study"  // study phase: symbols and readings before the quiz
+	ViewQuiz       = "quiz"
+	ViewStats      = "stats"
+	ViewDone       = "done"
+	ViewNotice     = "notice"
+	ViewPhraseList = "phrase-list" // every phrase, opened for translation and speech
 )
 
 // State is the full snapshot of the session shown in the browser. Every
 // interaction round ends with a fresh state frame, so the client simply
 // renders whatever it receives.
 type State struct {
-	View     string        `json:"view"`
-	Title    string        `json:"title,omitempty"`
-	Subtitle string        `json:"subtitle,omitempty"`
-	Menu     []MenuItem    `json:"menu,omitempty"`
-	Resets   []MenuItem    `json:"resets,omitempty"` // compact reset-progress buttons on the main menu
-	Levels   *LevelList    `json:"levels,omitempty"` // level picker of a kana section
-	Chart    *KanaChart    `json:"chart,omitempty"`  // textbook kana table (symbol + sound)
-	Study    *StudyInfo    `json:"study,omitempty"`  // study phase: symbols + readings before the quiz
-	Quiz     *Quiz         `json:"quiz,omitempty"`
-	Stats    *Stats        `json:"stats,omitempty"`
-	Done     *DoneInfo     `json:"done,omitempty"`
-	Notice   *NoticeInfo   `json:"notice,omitempty"`
-	Progress *ProgressInfo `json:"progress,omitempty"`
-	Back     string        `json:"back,omitempty"` // select destination of the header back button
+	View       string        `json:"view"`
+	Title      string        `json:"title,omitempty"`
+	Subtitle   string        `json:"subtitle,omitempty"`
+	Menu       []MenuItem    `json:"menu,omitempty"`
+	Resets     []MenuItem    `json:"resets,omitempty"` // compact reset-progress buttons on the main menu
+	Levels     *LevelList    `json:"levels,omitempty"` // level picker of a kana section
+	Chart      *KanaChart    `json:"chart,omitempty"`  // textbook kana table (symbol + sound)
+	Study      *StudyInfo    `json:"study,omitempty"`  // study phase: symbols + readings before the quiz
+	Quiz       *Quiz         `json:"quiz,omitempty"`
+	Stats      *Stats        `json:"stats,omitempty"`
+	Done       *DoneInfo     `json:"done,omitempty"`
+	Notice     *NoticeInfo   `json:"notice,omitempty"`
+	PhraseList *PhraseList   `json:"phraseList,omitempty"`
+	Progress   *ProgressInfo `json:"progress,omitempty"`
+	Back       string        `json:"back,omitempty"` // select destination of the header back button
 }
 
 // LevelCard is one exercise level of the kana level picker.
@@ -90,7 +92,25 @@ type StudyInfo struct {
 	Index      int         `json:"index"` // currently shown card (0-based)
 }
 
-// MenuItem is one card of a menu (the main menu or a kana section menu).
+// PhraseList is the reference catalog of every phrase, grouped by topic.
+// The client reveals a translation and speaks the phrase when a row is opened.
+type PhraseList struct {
+	Groups []PhraseGroup `json:"groups"`
+}
+
+// PhraseGroup is one labeled block of the phrase catalog.
+type PhraseGroup struct {
+	Label string       `json:"label"`
+	Items []PhraseItem `json:"items"`
+}
+
+// PhraseItem is one Japanese phrase and its translation.
+type PhraseItem struct {
+	Text        string `json:"text"`
+	Translation string `json:"translation"`
+}
+
+// MenuItem is one card of a menu (the main menu or a section menu).
 type MenuItem struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`

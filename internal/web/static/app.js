@@ -156,14 +156,15 @@
     renderProgress(state.progress);
 
     switch (state.view) {
-      case "menu":   renderMenu(root, state); break;
-      case "levels": renderLevels(root, state); break;
-      case "table":  renderTable(root, state); break;
-      case "study":  renderStudy(root, state.study); break;
-      case "quiz":   renderQuiz(root, state.quiz); break;
-      case "stats":  renderStats(root, state.stats); break;
-      case "done":   renderDone(root, state); break;
-      case "notice": renderNotice(root, state.notice); break;
+      case "menu":        renderMenu(root, state); break;
+      case "levels":      renderLevels(root, state); break;
+      case "table":       renderTable(root, state); break;
+      case "study":       renderStudy(root, state.study); break;
+      case "quiz":        renderQuiz(root, state.quiz); break;
+      case "stats":       renderStats(root, state.stats); break;
+      case "done":        renderDone(root, state); break;
+      case "notice":      renderNotice(root, state.notice); break;
+      case "phrase-list": renderPhraseList(root, state); break;
       default:       root.appendChild(el("p", "loading", "Неизвестный экран."));
     }
   }
@@ -211,9 +212,9 @@
     });
   }
 
-  // Open a kana section from the main menu: the section hub (table, lessons,
-  // trainer), not the level map directly.
-  var kanaSectionDest = { hiragana: "section:hiragana", katakana: "section:katakana" };
+  // Open a section hub from the main menu (kana: table, lessons, trainer;
+  // phrases: trainer and the full list) instead of starting practice at once.
+  var sectionDest = { hiragana: "section:hiragana", katakana: "section:katakana", phrases: "section:phrases" };
 
   function renderMenu(root, state) {
     if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
@@ -226,7 +227,7 @@
       card.appendChild(ic);
       card.appendChild(el("div", "mc-label", item.label));
       if (item.hint) card.appendChild(el("div", "mc-hint", item.hint));
-      var dest = kanaSectionDest[item.id] || item.id;
+      var dest = sectionDest[item.id] || item.id;
       card.addEventListener("click", function () { sendAction("select", dest); });
       grid.appendChild(card);
     });
@@ -596,6 +597,43 @@
     b.appendChild(el("span", "pa-label", label));
     b.addEventListener("click", onClick);
     return b;
+  }
+
+  // renderPhraseList draws every phrase. A click reveals the translation and
+  // speaks the Japanese text; another click on an open row speaks it again.
+  function renderPhraseList(root, state) {
+    var catalog = state.phraseList;
+    if (!catalog) return;
+    if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
+
+    (catalog.groups || []).forEach(function (group) {
+      var sec = el("section", "phrase-group");
+      if (group.label) sec.appendChild(el("h3", null, group.label));
+      var list = el("div", "phrase-list");
+      (group.items || []).forEach(function (item) {
+        var row = el("button", "phrase-row");
+        row.type = "button";
+        row.setAttribute("aria-expanded", "false");
+        var main = el("div", "pr-main");
+        main.appendChild(el("span", "pr-jp", item.text));
+        main.appendChild(icon("volume", "tiny"));
+        row.appendChild(main);
+        row.addEventListener("click", function () {
+          if (!row.classList.contains("open")) {
+            row.classList.add("open");
+            row.setAttribute("aria-expanded", "true");
+            var tr = el("div", "pr-tr");
+            tr.appendChild(el("b", null, "Перевод: "));
+            tr.appendChild(document.createTextNode(item.translation || ""));
+            row.appendChild(tr);
+          }
+          if (!speakJapanese(item.text)) showSpeakHint(row);
+        });
+        list.appendChild(row);
+      });
+      sec.appendChild(list);
+      root.appendChild(sec);
+    });
   }
 
   function renderStats(root, stats) {
