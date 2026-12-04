@@ -566,12 +566,14 @@ func (s *Session) showLevels(sc *scriptSpec) bool {
 				k++
 			}
 		}
-		// A study level is done once every sign is known. A test is done only
+		// A study level is done once every sign is known. A stored completion
+		// flag is not enough: a lesson that later gains a sign (ン joined ワ)
+		// must open again until that sign is learned. A test is done only
 		// after the user passes it: the signs are already known from earlier
 		// lessons, so "all known" must not skip the test or unlock what follows.
 		// The progress bar of a test counts this test only. Signs answered in
 		// an earlier test do not fill a later one that has not been taken.
-		completed := k >= len(l.Kana) || p.LevelCompleted(sc.name, l.Number)
+		completed := k >= len(l.Kana)
 		if l.Review {
 			completed = p.LevelCompleted(sc.name, l.Number)
 			if completed {
@@ -651,20 +653,38 @@ func (s *Session) selectLevel(arg string) bool {
 	return s.sendStudyState()
 }
 
-// levelUnlocked reports whether level n (1-based) may be started: its
-// immediate predecessor must be completed (all its kana known or explicitly
-// marked done in the progress).
+// levelUnlocked reports whether level n (1-based) may be started. The lesson
+// just before it must be finished: a test only after it was passed, a study
+// lesson only once every sign is known. A stored completion flag does not
+// replace a sign that lesson has since gained. Earlier study lessons must be
+// fully known as well, so a sign added to an earlier lesson keeps the rest
+// of the course closed until it is learned.
 func (s *Session) levelUnlocked(sc *scriptSpec, levels []*data.Level, known map[string]bool, p app.ProgressData, n int) bool {
 	if n <= 1 {
 		return true
 	}
 	prev := levels[n-2]
 	if prev.Review {
-		return p.LevelCompleted(sc.name, prev.Number)
+		if !p.LevelCompleted(sc.name, prev.Number) {
+			return false
+		}
+	} else if !kanaKnown(prev.Kana, known) {
+		return false
 	}
-	for kk := range prev.Kana {
+	for _, earlier := range levels[:n-2] {
+		if earlier.Review || kanaKnown(earlier.Kana, known) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// kanaKnown reports whether every sign of a lesson is in the known set.
+func kanaKnown(kana map[string]string, known map[string]bool) bool {
+	for kk := range kana {
 		if !known[kk] {
-			return p.LevelCompleted(sc.name, prev.Number)
+			return false
 		}
 	}
 	return true

@@ -354,6 +354,50 @@ func TestReviewLevelIsAQuiz(t *testing.T) {
 	}
 }
 
+// TestKatakanaNReopensWaLesson checks that a learner who already finished
+// the old ワ lesson still has to learn ン there, and that the closing test
+// stays locked until that sign is known.
+func TestKatakanaNReopensWaLesson(t *testing.T) {
+	s, f, prog := newTestSession(t)
+	levels := data.ScriptLevels(data.Katakana, true)
+	var known []string
+	for k := range data.Katakana {
+		if k == "ン" {
+			continue
+		}
+		known = append(known, k)
+	}
+	prog.KnownKatakana = known
+	for n := 1; n <= 18 && n <= len(levels); n++ {
+		prog.MarkLevelCompleted("katakana", n)
+	}
+
+	if !s.handleSelect("levels:katakana") {
+		t.Fatal("open katakana levels failed")
+	}
+	st := lastState(t, f)
+	cards := st.Levels.Levels
+	var wa *LevelCard
+	for i := range cards {
+		if cards[i].Label == "17 · ワヲン" {
+			wa = &cards[i]
+		}
+		if cards[i].Total == 1 && !cards[i].Review {
+			t.Fatalf("a one-sign lesson is still on the map: %+v", cards[i])
+		}
+	}
+	if wa == nil {
+		t.Fatal("katakana map has no 17 · ワヲン lesson")
+	}
+	if wa.Done || wa.Locked || wa.Known != 2 || wa.Total != 3 {
+		t.Fatalf("ワヲン lesson should be open with ン still to learn: %+v", *wa)
+	}
+	last := cards[len(cards)-1]
+	if !last.Review || !last.Locked || last.Done {
+		t.Fatalf("closing test should stay locked until ン is learned: %+v", last)
+	}
+}
+
 // TestStudyActionNotConsumedAsAnswer makes sure a stray control value never
 // leaks into the plain kana quiz (awaitAnswer ignores non-romaji anyway, but
 // the routing must only fire while awaiting the study phase).

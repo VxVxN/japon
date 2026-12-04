@@ -121,6 +121,38 @@ func TestLevelsKatakana(t *testing.T) {
 	if _, ok := ls[len(ls)-1].Kana["ン"]; !ok {
 		t.Error("last katakana level should still cover ン via consolidation")
 	}
+	if !ls[len(ls)-1].Review {
+		t.Error("schedule should end with the closing test")
+	}
+	// ン is one sign. It used to be lesson 20 on its own, with a full-script
+	// test at 19 just before it. It now joins the ワ lesson, and that extra
+	// test is gone: the closing test is the only full-script review at the end.
+	var wa *Level
+	for _, l := range ls {
+		if l.NewKana["ワ"] != "" {
+			wa = l
+		}
+		if !l.Review && len(l.NewKana) < 2 {
+			t.Errorf("level %d introduces only %d sign", l.Number, len(l.NewKana))
+		}
+	}
+	if wa == nil {
+		t.Fatal("no katakana level introduces ワ")
+	}
+	if wa.Number != 17 || wa.Label != "17 · ワヲン" {
+		t.Errorf("ワ lesson should be 17 · ワヲン, got %d %q", wa.Number, wa.Label)
+	}
+	for _, k := range []string{"ワ", "ヲ", "ン"} {
+		if wa.NewKana[k] == "" {
+			t.Errorf("ワ lesson missing %s", k)
+		}
+	}
+	if !ls[wa.Number].Review || ls[wa.Number].Label != "18 · тест" {
+		t.Errorf("lesson after ワヲン should be the pair test, got %+v", ls[wa.Number])
+	}
+	if ls[len(ls)-1].Number != wa.Number+2 {
+		t.Errorf("closing test should follow the pair test, levels=%d wa=%d", len(ls), wa.Number)
+	}
 	// Handakuten loop forms must be mapped to their row too.
 	last := ls[len(ls)-1]
 	foundPa := false

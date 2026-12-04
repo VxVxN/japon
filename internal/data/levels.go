@@ -47,8 +47,10 @@ type Level struct {
 // it is still one study step. Splitting it left a second level with only the
 // three leftover handakuten signs, which is too thin to be its own lesson.
 //
-// The schedule always ends with a final consolidation over every row of the
-// table, so even single-sign trailing rows like ん/ン get repeated at the end.
+// The schedule always ends with one closing test over every row. The last
+// row is a single sign (ん/ン); it is taught in the same lesson as わ/ワ,
+// and the cumulative test that would otherwise sit just in front of it is
+// left out, because the closing test already covers the whole syllabary.
 func Levels(table map[string]string) []*Level {
 	return ScriptLevels(table, isKatakanaSet(table))
 }
@@ -127,6 +129,22 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 		return len(steps[i]) == 0
 	}
 
+	// teachTogether consumes several still-untaught rows as one study lesson.
+	// The trailing ん/ン row is a single sign, too thin for a lesson of its own,
+	// so it joins the わ/ワ lesson and the label lists every sign in order.
+	teachTogether := func(idxs ...int) {
+		parts := make([][]string, 0, len(idxs))
+		rows := make([]int, 0, len(idxs))
+		var glyphs []string
+		for _, i := range idxs {
+			parts = append(parts, steps[i])
+			steps[i] = nil
+			rows = append(rows, i+1)
+			glyphs = append(glyphs, rowDisplay(i, katakana)...)
+		}
+		add(rows, parts, []string{strings.Join(glyphs, "")}, false)
+	}
+
 	// repeat builds a review level over the given rows, always using their
 	// complete geometry so nothing learned earlier gets lost.
 	repeat := func(rows []int) {
@@ -151,6 +169,16 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 	// signs stay in one level.
 	learned := []int{}
 	for i := 0; i < len(baseRows); {
+		// ら, わ and ん are what is left at the end, and ん is one sign. Teach
+		// ん together with わ, review that pair once, and do not insert another
+		// full-script test here — the closing repeat below is the last test.
+		if len(baseRows)-i == 3 && len(fullRows[i+2]) == 1 {
+			teach(i)
+			teachTogether(i+1, i+2)
+			learned = append(learned, i+1, i+2, i+3)
+			repeat([]int{i + 1, i + 2, i + 3})
+			break
+		}
 		if len(baseRows)-i >= 2 {
 			big := len(fullRows[i+1]) > maxRowSize
 			teach(i)
@@ -171,9 +199,7 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 		learned = append(learned, i+1)
 		i++
 	}
-	// Final consolidation over everything: the trailing odd rows (ら/わ/ん) are
-	// only taught one per level, so a closing repeat ties them together and
-	// guarantees even single-sign rows like ん appear in a review.
+	// Closing test over everything learned, including ん/ン from the わ lesson.
 	repeat(append([]int{}, learned...))
 	return levels
 }
