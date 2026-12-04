@@ -72,7 +72,7 @@
     return null;
   }
 
-  function speakJapanese(text) {
+  function speakJapanese(text, rate) {
     if (!text || !("speechSynthesis" in window)) return false;
     var voices = window.speechSynthesis.getVoices() || [];
     // Voices load asynchronously; an empty list is not "no Japanese voice".
@@ -84,11 +84,31 @@
     try { window.speechSynthesis.cancel(); } catch (e) {}
     var u = new SpeechSynthesisUtterance(String(text));
     u.lang = "ja-JP";
-    u.rate = 0.9;
+    u.rate = rate || 0.9;
     var ja = pickJapaneseVoice();
     if (ja) u.voice = ja;
     window.speechSynthesis.speak(u);
     return true;
+  }
+
+  // Isolated は and へ are read as the particles wa and e, and を collapses
+  // to o. Their katakana forms are read as the gojuon mora (ha, he, wo).
+  // ぢ and づ are the same sounds as じ and ず; some engines still say di/du.
+  // Every other sign is spoken as hiragana: a Japanese voice reads that as
+  // the mora, while katakana and romaji ("shi", "tsu") come out as loanwords
+  // or Latin letters.
+  var kanaMora = { "は": "ハ", "へ": "ヘ", "を": "ヲ", "ぢ": "じ", "づ": "ず" };
+
+  function kanaSpeechText(symbol) {
+    var chars = Array.from(String(symbol));
+    if (chars.length !== 1) return String(symbol);
+    var cp = chars[0].codePointAt(0);
+    var hira = (cp >= 0x30A1 && cp <= 0x30F6) ? String.fromCodePoint(cp - 0x60) : chars[0];
+    return kanaMora[hira] || hira;
+  }
+
+  function speakKana(symbol) {
+    return speakJapanese(kanaSpeechText(symbol), 0.8);
   }
 
   function showSpeakHint(node) {
@@ -264,7 +284,7 @@
         b.appendChild(el("span", "kt-sym", cell.symbol));
         b.appendChild(el("span", "kt-read", cell.reading));
         b.addEventListener("click", function () {
-          if (!speakJapanese(cell.symbol)) showSpeakHint(b);
+          if (!speakKana(cell.symbol)) showSpeakHint(b);
         });
         line.appendChild(b);
       });
@@ -346,7 +366,7 @@
   // ---------- level study phase ----------
 
   // renderStudy shows one symbol of the level at a time (gojuon order, new
-  // signs first). The user browses the deck, hears each reading via TTS and
+  // signs first). The user browses the deck, hears each sign via TTS and
   // starts the quiz when ready. Navigation travels over the "answer" channel
   // with control values understood by the server (prev / next / quiz / levels).
   function renderStudy(root, study) {
@@ -378,7 +398,7 @@
       sb.title = "Произнести чтение знака";
       sb.appendChild(icon("volume"));
       sb.addEventListener("click", function () {
-        if (!speakJapanese(card.reading)) showSpeakHint(sb);
+        if (!speakKana(card.symbol)) showSpeakHint(sb);
       });
       readRow.appendChild(sb);
       if (card.isNew) readRow.appendChild(el("span", "lc-tag tag-new", "новый знак"));
@@ -463,7 +483,7 @@
             if (cell.symbol === quiz.prompt) td.className = "current";
             td.title = "Произнести «" + cell.reading + "»";
             td.addEventListener("click", function () {
-              if (!speakJapanese(cell.symbol)) showSpeakHint(td);
+              if (!speakKana(cell.symbol)) showSpeakHint(td);
             });
             tr.appendChild(td);
           });
