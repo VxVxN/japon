@@ -4,7 +4,6 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
-	"strings"
 )
 
 // staticFS carries the web UI assets shipped inside the binary.
@@ -37,23 +36,4 @@ func ServeIndex(w http.ResponseWriter, r *http.Request) {
 // (e.g. "/static/").
 func StaticHandler(prefix string) http.Handler {
 	return http.StripPrefix(prefix, http.FileServer(http.FS(Static())))
-}
-
-// assetContentType maps known extensions so browsers get proper MIME types
-// even on exotic setups.
-var assetContentType = map[string]string{
-	".html": "text/html; charset=utf-8",
-	".css":  "text/css; charset=utf-8",
-	".js":   "application/javascript; charset=utf-8",
-	".json": "application/json; charset=utf-8",
-	".svg":  "image/svg+xml",
-}
-
-func contentTypeFor(name string) string {
-	if i := strings.LastIndexByte(name, '.'); i >= 0 {
-		if ct, ok := assetContentType[name[i:]]; ok {
-			return ct
-		}
-	}
-	return "application/octet-stream"
 }

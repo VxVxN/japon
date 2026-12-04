@@ -24,9 +24,6 @@ git pull --ff-only
 echo "==> Собираю новый бинарник"
 "$GO" build -o "${BINARY}.new" ./cmd/japan
 
-# Бэкап базы делается отдельно на стороне PostgreSQL (pg_dump / pg_basebackup),
-# а не здесь при выкладке бинарника.
-
 echo "==> Останавливаю сервис"
 sudo systemctl stop "$SERVICE"
 

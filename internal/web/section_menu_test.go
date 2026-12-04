@@ -4,7 +4,7 @@ import (
 	"testing"
 	"unicode"
 
-	"test/internal/data"
+	"japan/internal/data"
 )
 
 // TestKanaSectionMenu checks the hub that opens from "Учим хирагану" /
@@ -303,6 +303,39 @@ func TestDialogueProgress(t *testing.T) {
 	}
 	if len(p.KnownPhrases) != 1 || p.KnownPhrases[0] != "こんにちは。" {
 		t.Fatalf("phrase progress was cleared: %v", p.KnownPhrases)
+	}
+}
+
+func TestKanaResetClearsLessonsAndLeavesTheOtherScript(t *testing.T) {
+	s, f, p := newTestSession(t)
+	p.KnownHiragana = []string{"あ"}
+	p.CompletedLevelsHiragana = []int{1, 3}
+	p.KnownKatakana = []string{"ア"}
+	p.CompletedLevelsKatakana = []int{2}
+	p.KnownPhrases = []string{"こんにちは。"}
+
+	if !s.handleSelect("reset-hiragana") || !s.handleConfirm(true) {
+		t.Fatal("hiragana reset failed")
+	}
+	st := lastState(t, f)
+	if st.View != ViewMenu || st.Progress == nil || st.Progress.HiraganaKnown != 0 {
+		t.Fatalf("after reset: view %s progress %+v", st.View, st.Progress)
+	}
+	if p.KnownHiragana != nil || p.CompletedLevelsHiragana != nil {
+		t.Fatalf("hiragana remains: %+v", *p)
+	}
+	if len(p.KnownKatakana) != 1 || len(p.CompletedLevelsKatakana) != 1 || st.Progress.KatakanaKnown != 1 {
+		t.Fatalf("katakana was cleared: saved %+v sidebar %+v", *p, st.Progress)
+	}
+	if len(p.KnownPhrases) != 1 {
+		t.Fatalf("phrases were cleared: %v", p.KnownPhrases)
+	}
+
+	if !s.handleSelect("reset-phrases") || !s.handleConfirm(false) {
+		t.Fatal("declined phrase reset failed")
+	}
+	if len(p.KnownPhrases) != 1 {
+		t.Fatalf("declined reset cleared phrases: %v", p.KnownPhrases)
 	}
 }
 

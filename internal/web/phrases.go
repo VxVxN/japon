@@ -1,0 +1,297 @@
+package web
+
+import (
+	"fmt"
+	"log"
+	"sort"
+
+	"japan/internal/app"
+	"japan/internal/data"
+)
+
+const phrasePromptPrefix = "phrase:"
+
+// showPhraseSection is the hub opened from "Учим фразы": the trainer (the
+// flow that used to start immediately), the full phrase list, dialogues
+// composed from those phrases, and the dictionary of their words.
+func (s *Session) showPhraseSection() bool {
+	s.stopQuiz()
+	return s.sendState(&State{
+		View:     ViewMenu,
+		Title:    "Учим фразы",
+		Subtitle: "Тренажёр, список, диалоги или словарь слов из фраз",
+		Back:     app.DestMainMenu,
+		Menu: []MenuItem{
+			{ID: drillPrefix + "phrases", Label: "Тренажёр", Hint: "Отмечайте, можете ли перевести", Icon: "play"},
+			{ID: listPrefix + "phrases", Label: "Список фраз", Hint: "Перевод и озвучка по нажатию", Icon: "book"},
+			{ID: dialogPrefix + "phrases", Label: "Диалоги", Hint: dialogueCountLabel(len(data.Dialogues())), Icon: "chat"},
+			{ID: dictPrefix + "phrases", Label: "Словарь", Hint: wordCountLabel(len(data.PhraseDictionary())), Icon: "dict"},
+		},
+	})
+}
+
+// showPhraseList renders every phrase. Opening a row is handled in the
+// browser: it reveals the translation and speaks the Japanese text.
+func (s *Session) showPhraseList() bool {
+	s.stopQuiz()
+	return s.sendState(&State{
+		View:       ViewPhraseList,
+		Title:      "Список фраз",
+		Subtitle:   "Нажмите на фразу, чтобы увидеть перевод и услышать её",
+		Back:       phraseSection,
+		PhraseList: phraseCatalog(),
+	})
+}
+
+// phraseCatalog groups the phrase tables in a stable order for the list.
+func phraseCatalog() *PhraseList {
+	sources := []struct {
+		label string
+		table map[string]string
+	}{
+		{"Приветствия", data.CommonPhrases},
+		{"Еда", data.FoodPhrases},
+		{"Одежда", data.ClothesPhrases},
+		{"Разное", data.EtcPhrases},
+	}
+	groups := make([]PhraseGroup, 0, len(sources))
+	for _, src := range sources {
+		keys := make([]string, 0, len(src.table))
+		for k := range src.table {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		items := make([]PhraseItem, len(keys))
+		for i, k := range keys {
+			items[i] = PhraseItem{Text: k, Translation: src.table[k]}
+		}
+		groups = append(groups, PhraseGroup{Label: src.label, Items: items})
+	}
+	return &PhraseList{Groups: groups}
+}
+
+// showDialogues renders the scenes composed from the phrase catalog.
+// Opening a line is handled in the browser: it reveals the translation and
+// speaks the Japanese text.
+func (s *Session) showDialogues() bool {
+	s.stopQuiz()
+	catalog := data.AllPhrases()
+	known := s.knownSet(dialogueTitleTable(), s.app.LoadProgress().KnownDialogues)
+	src := data.Dialogues()
+	cards := make([]DialogueCard, len(src))
+	for i, d := range src {
+		lines := make([]DialogueTurn, len(d.Lines))
+		for j, ln := range d.Lines {
+			lines[j] = DialogueTurn{Speaker: ln.Speaker, Text: ln.Text, Translation: catalog[ln.Text]}
+		}
+		cards[i] = DialogueCard{Title: d.Title, Lines: lines, Known: known[d.Title]}
+	}
+	return s.sendState(&State{
+		View:      ViewDialogues,
+		Title:     "Диалоги",
+		Subtitle:  "Разверните диалог и отметьте, если он выучен",
+		Back:      phraseSection,
+		Dialogues: &DialogueList{Dialogues: cards},
+	})
+}
+
+// toggleDialogueKnown flips the learned mark of one catalog dialogue and
+// redraws the list. An unknown title is ignored.
+func (s *Session) toggleDialogueKnown(title string) bool {
+	titles := dialogueTitleTable()
+	if _, ok := titles[title]; !ok {
+		return s.showDialogues()
+	}
+	p := s.app.LoadProgress()
+	known := s.knownSet(titles, p.KnownDialogues)
+	if known[title] {
+		delete(known, title)
+	} else {
+		known[title] = true
+	}
+	p.KnownDialogues = sortedKeyList(known)
+	if err := s.app.SaveProgress(p); err != nil {
+		log.Printf("web: save progress: %v", err)
+	}
+	return s.showDialogues()
+}
+
+// dialogueTitleTable is the set of dialogue titles, used both to count
+// progress and to reject marks for titles that are not in the catalog.
+func dialogueTitleTable() map[string]string {
+	src := data.Dialogues()
+	out := make(map[string]string, len(src))
+	for _, d := range src {
+		out[d.Title] = d.Title
+	}
+	return out
+}
+
+// showPhraseDict renders every unique word of the phrase tables. Speech is
+// handled in the browser; opening the dictionary does not mark anything learned.
+func (s *Session) showPhraseDict() bool {
+	s.stopQuiz()
+	words := data.PhraseDictionary()
+	items := make([]WordItem, len(words))
+	for i, w := range words {
+		items[i] = WordItem{Text: w.Text, Translation: w.Translation}
+	}
+	return s.sendState(&State{
+		View:     ViewDict,
+		Title:    "Словарь",
+		Subtitle: "Нажмите на слово, чтобы услышать его",
+		Back:     phraseSection,
+		Dict:     &WordList{Words: items, Total: len(items)},
+	})
+}
+
+// wordCountLabel is the dictionary counter, with the Russian plural of «слово».
+func wordCountLabel(n int) string {
+	return fmt.Sprintf("%d %s", n, ruPlural(n, "слово", "слова", "слов"))
+}
+
+func dialogueCountLabel(n int) string {
+	return fmt.Sprintf("%d %s из фраз", n, ruPlural(n, "диалог", "диалога", "диалогов"))
+}
+
+func ruPlural(n int, one, few, many string) string {
+	n %= 100
+	if n >= 11 && n <= 14 {
+		return many
+	}
+	switch n % 10 {
+	case 1:
+		return one
+	case 2, 3, 4:
+		return few
+	default:
+		return many
+	}
+}
+
+func (s *Session) startPhrases() bool {
+	// Fresh run: drop any leftover quiz and start with an empty rotation.
+	s.stopQuiz()
+	return s.askNextPhrase(nil, "")
+}
+
+// askNextPhrase picks the next phrase to show. exclude is the phrase the user
+// just decided about ("unknown"); it must never come back immediately — the
+// rotation has to move on to a different phrase (falling back to exclude only
+// when it is the last unknown one left).
+func (s *Session) askNextPhrase(retry map[string]bool, exclude string) bool {
+	p := s.app.LoadProgress()
+	known := s.knownSet(s.phraseTable, p.KnownPhrases)
+	if len(known) >= len(s.phraseTable) {
+		s.stopQuiz()
+		return s.sendState(&State{
+			View:  ViewDone,
+			Title: "Все фразы выучены!",
+			Back:  phraseSection,
+			Done:  &DoneInfo{Message: fmt.Sprintf("Вы можете перевести все %d фраз. Отличная работа!", len(s.phraseTable))},
+		})
+	}
+	queue := make([]string, 0, len(s.phraseTable))
+	retryLeft := make([]string, 0)
+	for k := range s.phraseTable {
+		if known[k] {
+			continue
+		}
+		queue = append(queue, k)
+		if retry[k] && k != exclude {
+			retryLeft = append(retryLeft, k)
+		}
+	}
+	// Same rule as the kana quiz: never-shown phrases of this run come first
+	// (a fresh start is always plain new material), only once everything has
+	// been asked does the difficult-phrase pool take over.
+	pool := queue
+	if fresh := withoutTracked(queue, s.askedTrack); len(fresh) > 0 {
+		pool = fresh
+	} else if len(retryLeft) > 0 {
+		pool = retryLeft
+	}
+	// Never re-show the phrase the user just marked as unknown: pick another
+	// one from the pool so the rotation visibly moves forward. The exclusion
+	// is unconditional — if the missed phrase is the last unknown one, the
+	// flow ends with the "all done" screen instead of repeating it right
+	// away; it comes back only after a fresh start or a reset.
+	if exclude != "" {
+		pool = withoutKeys(pool, exclude)
+	}
+	k, ok := s.pickQuizKey(pool, exclude)
+	if !ok {
+		s.stopQuiz()
+		return s.sendState(&State{
+			View:  ViewDone,
+			Title: "Все фразы разобраны!",
+			Back:  phraseSection,
+			Done:  &DoneInfo{Message: "Оставшиеся сложные фразы вернутся при следующем заходе."},
+		})
+	}
+
+	s.prompt = phrasePromptPrefix + k
+	s.lastAsked = k
+	s.trackKey(k)
+	s.awaiting = awaitAnswer
+	return s.sendState(&State{
+		View:  ViewQuiz,
+		Title: "Фразы",
+		Back:  phraseSection,
+		Quiz: &Quiz{
+			Kind:    "phrase",
+			Prompt:  k,
+			Input:   true, // show the phrase action buttons (know / show / unknown / menu)
+			Section: "phrases",
+			Hint:    fmt.Sprintf("Уже выучено: %d из %d", knownIntersection(known, s.phraseTable), len(s.phraseTable)),
+			Retry:   retry[k],
+		},
+	})
+}
+
+// handlePhraseChoice processes a button choice for the pending phrase:
+// "know" marks it learned, "show" reveals the translation (staying on the
+// same phrase), "unknown" puts it at the end of the rotation, "menu" leaves
+// the flow.
+func (s *Session) handlePhraseChoice(key, choice string) bool {
+	value, ok := s.phraseTable[key]
+	if !ok {
+		return true
+	}
+	switch choice {
+	case "show":
+		// Reveal the translation but keep the phrase in front of the user:
+		// the action buttons stay visible so they can still confirm ("know")
+		// or skip ("unknown") this very phrase before moving on to the next
+		// one. The session remains in awaitAnswer for this phrase.
+		p := s.app.LoadProgress()
+		known := s.knownSet(s.phraseTable, p.KnownPhrases)
+		return s.sendState(&State{View: ViewQuiz, Title: "Фразы", Back: phraseSection, Quiz: &Quiz{
+			Kind:        "phrase",
+			Prompt:      key,
+			Translation: value,
+			Section:     "phrases",
+			Input:       true,
+			Hint:        fmt.Sprintf("Уже выучено: %d из %d", knownIntersection(known, s.phraseTable), len(s.phraseTable)),
+		}})
+	case "menu":
+		s.stopQuiz()
+		return s.sendState(s.menuState())
+	case "know", "unknown":
+		p := s.app.LoadProgress()
+		known := s.knownSet(s.phraseTable, p.KnownPhrases)
+		retry := map[string]bool{}
+		if choice == "know" {
+			known[key] = true
+			p.KnownPhrases = sortedKeyList(known)
+			if err := s.app.SaveProgress(p); err != nil {
+				log.Printf("web: save progress: %v", err)
+			}
+		} else {
+			retry[key] = true
+		}
+		s.stopQuiz()
+		return s.askNextPhrase(retry, key)
+	}
+	return true
+}

@@ -6,43 +6,31 @@ import (
 	"path/filepath"
 )
 
-// progressFileName is the file where the hiragana learning progress (the set
-// of kana the user already knows) is persisted between application runs. It
-// lives in the user's OS configuration directory and is git-ignored by name.
 const progressFileName = "japan_progress.json"
 
-// ProgressData is the on-disk representation of the learning state.
+// ProgressData is the on-disk learning state.
 type ProgressData struct {
 	KnownHiragana []string `json:"known_hiragana"`
-	// KnownKatakana lists the katakana kana the user already knows. They are
-	// skipped in later runs of the katakana flow.
+	// KnownKatakana lists the katakana the user already knows.
 	KnownKatakana []string `json:"known_katakana"`
-	// KnownPhrases lists the phrase keys (Japanese source sentences) the user
-	// already confirmed they can translate. They are skipped in later runs of
-	// the phrases flow.
+	// KnownPhrases lists phrase keys (Japanese sentences) the user can translate.
 	KnownPhrases []string `json:"known_phrases"`
-	// KnownDialogues lists the titles of dialogues the user marked as learned.
-	// They stay marked across sessions until the dialogue progress is reset.
+	// KnownDialogues lists titles the user marked as learned.
 	KnownDialogues []string `json:"known_dialogues,omitempty"`
-	// CompletedLevelsHiragana / CompletedLevelsKatakana list the numbers of
-	// exercise levels the user has finished in the level-based kana courses.
-	// A level counts as completed once every kana it covers is known, so the
-	// flags are derived from progress but stored explicitly to drive the
-	// level map (unlocked / available / done).
+	// CompletedLevelsHiragana and CompletedLevelsKatakana are exercise levels
+	// the user has finished. A study level is also implied by its known kana;
+	// the explicit list is what marks a review test as passed.
 	CompletedLevelsHiragana []int `json:"completed_levels_hiragana,omitempty"`
 	CompletedLevelsKatakana []int `json:"completed_levels_katakana,omitempty"`
 }
 
-// completedField returns the pointer to the completed-level list of one script
-// ("hiragana" or "katakana"), mirroring how knownField works for kana lists.
-func (p *ProgressData) completedField(script string) *[]int {
+func (p *ProgressData) completedLevels(script string) *[]int {
 	if script == "katakana" {
 		return &p.CompletedLevelsKatakana
 	}
 	return &p.CompletedLevelsHiragana
 }
 
-// intSet converts a list to a set.
 func intSet(list []int) map[int]bool {
 	out := make(map[int]bool, len(list))
 	for _, n := range list {
@@ -51,40 +39,50 @@ func intSet(list []int) map[int]bool {
 	return out
 }
 
-// MarkLevelCompleted records that the given exercise level of a script was
-// finished. Duplicate entries are ignored.
+// MarkLevelCompleted records that an exercise level of a script was finished.
+// Duplicate entries are ignored.
 func (p *ProgressData) MarkLevelCompleted(script string, level int) {
-	f := p.completedField(script)
+	f := p.completedLevels(script)
 	if intSet(*f)[level] {
 		return
 	}
 	*f = append(*f, level)
 }
 
-// LevelCompleted reports whether the given exercise level of a script was
-// marked as completed earlier.
+// LevelCompleted reports whether an exercise level was marked finished.
 func (p ProgressData) LevelCompleted(script string, level int) bool {
-	return intSet(*p.completedField(script))[level]
+	return intSet(*p.completedLevels(script))[level]
 }
 
-// progressDir returns the directory used to store the progress file. Tests
-// override os.UserConfigDir behavior by pointing HOME/XDG variables at a
-// temporary directory, so the real implementation stays simple here.
-func progressDir() (string, error) {
-	return os.UserConfigDir()
+// Clear drops one area of saved progress. For hiragana and katakana it also
+// drops completed-level flags, so a reset reopens both lessons and tests.
+// Unknown areas are left untouched.
+func (p *ProgressData) Clear(area string) {
+	switch area {
+	case "hiragana":
+		p.KnownHiragana = nil
+		p.CompletedLevelsHiragana = nil
+	case "katakana":
+		p.KnownKatakana = nil
+		p.CompletedLevelsKatakana = nil
+	case "phrases":
+		p.KnownPhrases = nil
+	case "dialogues":
+		p.KnownDialogues = nil
+	}
 }
 
-// ProgressPath returns the full path of the progress file.
+// ProgressPath is the full path of the progress file under the user config dir.
 func ProgressPath() (string, error) {
-	dir, err := progressDir()
+	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "japan", progressFileName), nil
 }
 
-// LoadProgress reads the persisted progress. A missing or unreadable/corrupt
-// file is treated as "no progress yet" so the app always starts cleanly.
+// LoadProgress reads the persisted progress. A missing or corrupt file is
+// treated as "no progress yet" so the app always starts.
 func LoadProgress() ProgressData {
 	path, err := ProgressPath()
 	if err != nil {
@@ -101,67 +99,43 @@ func LoadProgress() ProgressData {
 	return p
 }
 
-// SaveProgress atomically-ish writes the progress to disk, creating the
-// containing directory if needed. Errors are returned to the caller which may
-// choose to ignore them (losing progress must not crash the quiz).
+// SaveProgress writes the progress atomically: the previous file stays intact
+// until the new contents are fully on disk.
 func SaveProgress(p ProgressData) error {
 	path, err := ProgressPath()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, raw, 0o644)
-}
 
-// ResetProgress deletes the persisted progress file. A missing file is not an
-// error: after a reset there simply is no progress.
-func ResetProgress() error {
-	path, err := ProgressPath()
+	tmp, err := os.CreateTemp(dir, "progress-*.tmp")
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
 		return err
 	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
 	return nil
-}
-
-// ResetHiraganaProgress clears only the saved hiragana state, keeping the
-// known-katakana and known-phrases lists intact. A missing progress file is
-// not an error.
-func ResetHiraganaProgress() error {
-	p := LoadProgress()
-	p.KnownHiragana = nil
-	return SaveProgress(p)
-}
-
-// ResetKatakanaProgress clears only the saved katakana state, keeping the
-// known-hiragana and known-phrases lists intact. A missing progress file is
-// not an error.
-func ResetKatakanaProgress() error {
-	p := LoadProgress()
-	p.KnownKatakana = nil
-	return SaveProgress(p)
-}
-
-// ResetPhrasesProgress clears only the saved phrases state, keeping the
-// known-hiragana list intact. A missing progress file is not an error.
-func ResetPhrasesProgress() error {
-	p := LoadProgress()
-	p.KnownPhrases = nil
-	return SaveProgress(p)
-}
-
-// ResetDialoguesProgress clears only the saved dialogue marks, keeping kana
-// and phrase progress intact. A missing progress file is not an error.
-func ResetDialoguesProgress() error {
-	p := LoadProgress()
-	p.KnownDialogues = nil
-	return SaveProgress(p)
 }

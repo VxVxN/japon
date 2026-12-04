@@ -1,40 +1,23 @@
+// Package app owns persisted learning progress and the navigation ids the
+// web UI uses to move between screens.
 package app
 
-// App bundles all external dependencies of the interactive flows so they can
-// be swapped out in unit tests.
+// App is the persistence boundary of a session. Tests replace the hooks
+// with an in-memory store; the process uses LoadProgress and SaveProgress.
 type App struct {
-	// Progress persistence hooks; tests replace them with in-memory fakes.
-	LoadProgress         func() ProgressData
-	SaveProgress         func(ProgressData) error
-	ResetProgress        func() error
-	ResetHiragana        func() error
-	ResetKatakana        func() error
-	ResetPhrasesProgress func() error
-
-	// answerSink, when set via setAnswerSink (see hiragana.go), receives a
-	// pointer to the text of every Enter-terminated line read by ReadLine.
-	answerSink **string
-
-	// exitRequested mirrors the Exit hook: it is set to true right before
-	// a.Exit(...) runs, so flows can stop their loops even though the test
-	// fake for Exit returns instead of terminating the process.
-	exitRequested bool
+	LoadProgress func() ProgressData
+	SaveProgress func(ProgressData) error
 }
 
-// New creates an App wired to the real terminal.
-// the caller (see cmd/japan/main.go) to dispatch named destinations.
+// New returns an App that reads and writes the user config file.
 func New() *App {
 	return &App{
-		LoadProgress:         LoadProgress,
-		SaveProgress:         SaveProgress,
-		ResetProgress:        ResetProgress,
-		ResetHiragana:        ResetHiraganaProgress,
-		ResetKatakana:        ResetKatakanaProgress,
-		ResetPhrasesProgress: ResetPhrasesProgress,
+		LoadProgress: LoadProgress,
+		SaveProgress: SaveProgress,
 	}
 }
 
-// Navigation destination names used by the menus.
+// Navigation destination names sent by the menus.
 const (
 	DestMainMenu       = "main"
 	DestPhrases        = "phrases"

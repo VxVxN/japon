@@ -1,13 +1,15 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"test/internal/web"
+	"japan/internal/web"
 )
 
 func main() {
@@ -26,7 +28,7 @@ func main() {
 	}()
 
 	log.Printf("web app listening on %s, open http://localhost%s in your browser", *addr, *addr)
-	if err := srv.ListenAndServe(*addr); err != nil {
+	if err := srv.ListenAndServe(*addr); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("web: %v", err)
 	}
 }

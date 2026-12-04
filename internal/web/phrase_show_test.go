@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"test/internal/app"
+	"japan/internal/app"
 )
 
 // TestMain points the user config directory at a temporary location so the

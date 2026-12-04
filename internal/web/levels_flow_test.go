@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"test/internal/data"
+	"japan/internal/data"
 )
 
 // TestLevelsViewFlow walks the full level course over the websocket protocol:

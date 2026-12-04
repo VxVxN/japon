@@ -2,6 +2,7 @@ package data
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -96,7 +97,7 @@ func levelsFor(table map[string]string, katakana bool) []*Level {
 			}
 		}
 		n := len(levels) + 1
-		label := itoa(n) + " \u00b7 "
+		label := strconv.Itoa(n) + " \u00b7 "
 		switch {
 		case review:
 			label += "тест"
@@ -234,111 +235,50 @@ func rowKana(row []string, katakana bool) []string {
 	return append(out, handakuten...)
 }
 
-// voicedPair returns the dakuten and handakuten kana of one base sign, or an
-// empty string when a voiced form does not exist. Most rows only take dakuten:
-// か→が, さ→ざ, た→だ, は→ば (and は additionally takes the handakuten ぱ).
-// The mapping follows the code-point layout of the kana block, where each
-// plain sign sits at base+1 from its voiced counterpart — except ふ, whose
-// voiced pair lives three and four points away because of gaps in the chart.
+// voicedPair returns the dakuten and handakuten forms of one base sign.
+// In the kana blocks those forms sit one and two code points after the base
+// sign (か→が, は→ば/ぱ). Katakana is the same layout shifted by 0x60.
+// Signs outside the ka, sa, ta and ha rows have no voiced form.
 func voicedPair(h string) (dakuten, handakuten string) {
-	switch h {
-	case "か":
-		return "が", ""
-	case "き":
-		return "ぎ", ""
-	case "く":
-		return "ぐ", ""
-	case "け":
-		return "げ", ""
-	case "こ":
-		return "ご", ""
-	case "さ":
-		return "ざ", ""
-	case "し":
-		return "じ", ""
-	case "す":
-		return "ず", ""
-	case "せ":
-		return "ぜ", ""
-	case "そ":
-		return "ぞ", ""
-	case "た":
-		return "だ", ""
-	case "ち":
-		return "ぢ", ""
-	case "つ":
-		return "づ", ""
-	case "て":
-		return "で", ""
-	case "と":
-		return "ど", ""
-	case "は":
-		return "ば", "ぱ"
-	case "ひ":
-		return "び", "ぴ"
-	case "ふ":
-		return "ぶ", "ぷ"
-	case "へ":
-		return "べ", "ぺ"
-	case "ほ":
-		return "ぼ", "ぽ"
-	case "\u30ab":
-		return "\u30ac", ""
-	case "\u30ad":
-		return "\u30ae", ""
-	case "\u30af":
-		return "\u30b0", ""
-	case "\u30b1":
-		return "\u30b2", ""
-	case "\u30b3":
-		return "\u30b4", ""
-	case "\u30b5":
-		return "\u30b6", ""
-	case "\u30b7":
-		return "\u30b8", ""
-	case "\u30b9":
-		return "\u30ba", ""
-	case "\u30bb":
-		return "\u30bc", ""
-	case "\u30bd":
-		return "\u30be", ""
-	case "\u30bf":
-		return "\u30c0", ""
-	case "\u30c1":
-		return "\u30c2", ""
-	case "\u30c4":
-		return "\u30c5", ""
-	case "\u30c6":
-		return "\u30c7", ""
-	case "\u30c8":
-		return "\u30c9", ""
-	case "\u30cf":
-		return "\u30d0", "\u30d1"
-	case "\u30d2":
-		return "\u30d3", "\u30d4"
-	case "\u30d5":
-		return "\u30d6", "\u30d7"
-	case "\u30d8":
-		return "\u30d9", "\u30da"
-	case "\u30db":
-		return "\u30dc", "\u30dd"
+	r := []rune(h)
+	if len(r) != 1 {
+		return "", ""
 	}
-	return "", ""
+	base := r[0]
+	var shift rune
+	if base >= 0x30A1 && base <= 0x30FA {
+		shift = 0x60
+		base -= 0x60
+	}
+	if !hasDakuten(base) {
+		return "", ""
+	}
+	dakuten = string(base + 1 + shift)
+	if hasHandakuten(base) {
+		handakuten = string(base + 2 + shift)
+	}
+	return dakuten, handakuten
 }
 
-// itoa is a tiny strconv.Itoa replacement to keep imports minimal.
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
+func hasDakuten(base rune) bool {
+	switch base {
+	case 'か', 'き', 'く', 'け', 'こ',
+		'さ', 'し', 'す', 'せ', 'そ',
+		'た', 'ち', 'つ', 'て', 'と',
+		'は', 'ひ', 'ふ', 'へ', 'ほ':
+		return true
+	default:
+		return false
 	}
-	var b [8]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
+}
+
+func hasHandakuten(base rune) bool {
+	switch base {
+	case 'は', 'ひ', 'ふ', 'へ', 'ほ':
+		return true
+	default:
+		return false
 	}
-	return string(b[i:])
 }
 
 // toKatakanaRow shifts every hiragana rune of a base row into katakana.
@@ -410,16 +350,5 @@ func OrderKana(kana map[string]string, katakana bool) []string {
 			return out[i] < out[j]
 		}
 	})
-	return out
-}
-
-// SortedKana returns the kana keys sorted by their code points so tables and
-// study cards render in a stable, syllabary-like order.
-func SortedKana(kana map[string]string) []string {
-	out := make([]string, 0, len(kana))
-	for k := range kana {
-		out = append(out, k)
-	}
-	sort.Strings(out)
 	return out
 }

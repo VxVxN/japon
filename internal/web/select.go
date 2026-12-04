@@ -1,0 +1,135 @@
+package web
+
+import (
+	"strings"
+
+	"japan/internal/app"
+)
+
+func (s *Session) handleSelect(dest string) bool {
+	switch {
+	case strings.HasPrefix(dest, levelsPrefix):
+		return s.withScript(strings.TrimPrefix(dest, levelsPrefix), s.showLevels)
+	case strings.HasPrefix(dest, levelPrefix):
+		return s.selectLevel(strings.TrimPrefix(dest, levelPrefix))
+	case strings.HasPrefix(dest, sectionPrefix):
+		return s.openSection(strings.TrimPrefix(dest, sectionPrefix))
+	case strings.HasPrefix(dest, listPrefix):
+		return s.ifPhrases(strings.TrimPrefix(dest, listPrefix), s.showPhraseList)
+	case strings.HasPrefix(dest, dictPrefix):
+		return s.ifPhrases(strings.TrimPrefix(dest, dictPrefix), s.showPhraseDict)
+	case strings.HasPrefix(dest, dialogPrefix):
+		return s.ifPhrases(strings.TrimPrefix(dest, dialogPrefix), s.showDialogues)
+	case strings.HasPrefix(dest, dialogueKnowPrefix):
+		return s.toggleDialogueKnown(strings.TrimPrefix(dest, dialogueKnowPrefix))
+	case strings.HasPrefix(dest, tablePrefix):
+		return s.withScript(strings.TrimPrefix(dest, tablePrefix), s.showKanaTable)
+	case strings.HasPrefix(dest, drillPrefix):
+		return s.openDrill(strings.TrimPrefix(dest, drillPrefix))
+	default:
+		return s.openDestination(dest)
+	}
+}
+
+func (s *Session) withScript(name string, fn func(*scriptSpec) bool) bool {
+	switch name {
+	case "hiragana":
+		return fn(&s.hiraScr)
+	case "katakana":
+		return fn(&s.kataScr)
+	default:
+		return s.sendState(s.menuState())
+	}
+}
+
+func (s *Session) openSection(name string) bool {
+	switch name {
+	case "hiragana":
+		return s.showSection(&s.hiraScr)
+	case "katakana":
+		return s.showSection(&s.kataScr)
+	case "phrases":
+		return s.showPhraseSection()
+	default:
+		return s.sendState(s.menuState())
+	}
+}
+
+func (s *Session) ifPhrases(name string, fn func() bool) bool {
+	if name == "phrases" {
+		return fn()
+	}
+	return s.sendState(s.menuState())
+}
+
+func (s *Session) openDrill(name string) bool {
+	switch name {
+	case "hiragana":
+		return s.startKanaQuiz(&s.hiraScr)
+	case "katakana":
+		return s.startKanaQuiz(&s.kataScr)
+	case "phrases":
+		return s.startPhrases()
+	default:
+		return s.sendState(s.menuState())
+	}
+}
+
+func (s *Session) openDestination(dest string) bool {
+	switch dest {
+	case app.DestMainMenu:
+		s.stopQuiz()
+		return s.sendState(s.menuState())
+	case app.DestQuit:
+		return s.closeWithGoodbye()
+	case app.DestPhrases:
+		return s.startPhrases()
+	case app.DestHiragana:
+		return s.startKanaQuiz(&s.hiraScr)
+	case app.DestKatakana:
+		return s.startKanaQuiz(&s.kataScr)
+	case app.DestResetHiragana:
+		return s.startReset("Хирагана", "все выученные знаки и пройденные уровни будут сброшены.", &s.hiraScr)
+	case app.DestResetKatakana:
+		return s.startReset("Катакана", "все выученные знаки и пройденные уровни будут сброшены.", &s.kataScr)
+	case app.DestResetPhrases:
+		return s.startReset("Фразы", "все выученные фразы будут снова показаны.", nil)
+	case app.DestResetDialogues:
+		return s.startResetDialogues()
+	default:
+		return s.sendState(s.menuState())
+	}
+}
+
+// closeWithGoodbye ends the session after telling the client to show the
+// goodbye screen. The read loop keeps the socket open long enough to flush.
+func (s *Session) closeWithGoodbye() bool {
+	ok := s.c.send(wsMessage{Type: "state", State: &State{
+		View:  ViewDone,
+		Title: "До встречи!",
+		Done:  &DoneInfo{Message: "Сессия завершена. Обновите страницу, чтобы начать заново."},
+	}})
+	s.Close()
+	return ok == nil
+}
+
+// showSection renders the hub of one kana script: the chart, the level
+// course, or the trainer that asks every symbol.
+func (s *Session) showSection(sc *scriptSpec) bool {
+	s.stopQuiz()
+	title := "Учим хирагану"
+	if sc.name == "katakana" {
+		title = "Учим катакану"
+	}
+	return s.sendState(&State{
+		View:     ViewMenu,
+		Title:    title,
+		Subtitle: "Таблица со звуками, уроки по рядам или тренажёр по всем символам",
+		Back:     app.DestMainMenu,
+		Menu: []MenuItem{
+			{ID: tablePrefix + sc.name, Label: "Таблица", Hint: "Все знаки и их звучание", Icon: "table"},
+			{ID: levelsPrefix + sc.name, Label: "Уроки", Hint: "Уровни по рядам гоудзюон", Icon: "pencil"},
+			{ID: drillPrefix + sc.name, Label: "Тренажёр", Hint: "Все символы вперемешку", Icon: "play"},
+		},
+	})
+}

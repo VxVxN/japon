@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -27,9 +28,9 @@ type wsConn struct {
 }
 
 const (
-	writeWait = 10 * time.Second
-	pongWait  = 60 * time.Second
-	pingItvl  = 30 * time.Second
+	writeWait    = 10 * time.Second
+	pongWait     = 60 * time.Second
+	pingInterval = 30 * time.Second
 )
 
 func newWSConn(c *websocket.Conn) *wsConn {
@@ -60,7 +61,7 @@ func (w *wsConn) send(m wsMessage) error {
 func (w *wsConn) closeWrite() error { return w.close() }
 
 func (w *wsConn) writeLoop() {
-	ticker := time.NewTicker(pingItvl)
+	ticker := time.NewTicker(pingInterval)
 	defer func() {
 		ticker.Stop()
 		_ = w.c.Close()
@@ -87,10 +88,10 @@ func (w *wsConn) writeLoop() {
 // Server is the web front-end of the application. Create it with NewServer
 // and stop it with Shutdown.
 type Server struct {
-	Mux    *http.ServeMux
+	mux    *http.ServeMux
 	hub    *hub
 	shut   sync.Once
-	server *http.Server
+	server atomic.Pointer[http.Server]
 }
 
 // NewServer builds the HTTP handler tree: the page itself at "/" (served
@@ -106,13 +107,13 @@ func NewServer() *Server {
 		http.ServeFileFS(w, r, Static(), "favicon.svg")
 	})
 	mux.HandleFunc("/ws", s.handleWS)
-	s.Mux = mux
+	s.mux = mux
 	return s
 }
 
 // ServeHTTP lets *Server be passed directly to http.Server / httptest.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.Mux.ServeHTTP(w, r)
+	s.mux.ServeHTTP(w, r)
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -164,16 +165,17 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) Shutdown() {
 	s.shut.Do(func() {
 		s.hub.closeAll()
-		if s.server != nil {
-			_ = s.server.Close()
+		if srv := s.server.Load(); srv != nil {
+			_ = srv.Close()
 		}
 	})
 }
 
 // ListenAndServe starts the server on addr and records it for Shutdown.
+// http.ErrServerClosed is returned after Shutdown and is not a failure.
 func (s *Server) ListenAndServe(addr string) error {
 	srv := &http.Server{Addr: addr, Handler: s}
-	s.server = srv
+	s.server.Store(srv)
 	err := srv.ListenAndServe()
 	s.Shutdown()
 	return err
