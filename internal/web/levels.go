@@ -424,6 +424,10 @@ func (s *Session) finishLevel(preloadedKnown map[string]bool) bool {
 			log.Printf("web: save progress: %v", err)
 		}
 		s.levelDoneFlag = true
+		// Passing a level retroactively clears everything before it: reload
+		// the saved state so the unlock check below (and the results screen)
+		// see the earlier lessons and tests as completed too.
+		p = s.app.LoadProgress()
 	}
 	nextOpen := false
 	if levelNo < len(levels) {

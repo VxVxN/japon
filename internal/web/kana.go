@@ -62,6 +62,16 @@ func kanaTable(table map[string]string) []KanaTableRow {
 	return rows
 }
 
+// sortedTableKeys lists every key of a script table in stable order.
+func sortedTableKeys(table map[string]string) []string {
+	out := make([]string, 0, len(table))
+	for k := range table {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 	p := s.app.LoadProgress()
 	known := s.knownSet(sc.table, *sc.knownField(&p))
@@ -148,6 +158,22 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 	})
 }
 
+// kanaProgressHint is the counter line above a free-trainer question. During a
+// repeat run over a fully learned script `known` is the emptied rotation deck,
+// so the mastered count is taken from the saved progress instead — the hint
+// must keep showing how many signs the user actually knows.
+func (s *Session) kanaProgressHint(sc *scriptSpec, known map[string]bool) string {
+	mastered := knownIntersection(known, sc.table)
+	if s.drillRepeat {
+		p := s.app.LoadProgress()
+		mastered = knownIntersection(s.knownSet(sc.table, *sc.knownField(&p)), sc.table)
+	}
+	if s.drillRepeat {
+		return fmt.Sprintf("Повтор · %d из %d знаков уже выучено", mastered, len(sc.table))
+	}
+	return fmt.Sprintf("%d из %d знаков известно", mastered, len(sc.table))
+}
+
 func (s *Session) handleAnswer(value string) bool {
 	// The client acknowledged a feedback screen: show the next question.
 	if s.awaiting == awaitFeedback {
@@ -173,9 +199,12 @@ func (s *Session) handleAnswer(value string) bool {
 		known := s.knownSet(sc.table, *sc.knownField(&p))
 		if s.drillRepeat {
 			// Repeat run over a fully learned script: the rotation deck is
-			// the whole table, so keep asking until it is exhausted instead
-			// of ending on the first "everything known" check. The real
-			// progress stays in `known` and still shows in the hint.
+			// the whole table and never shrinks (progress is untouched), so
+			// the "everything known" check below must not end the run. Keep
+			// asking until the rotation itself runs out; the fresh/retry
+			// ordering inside askNextKana then cycles missed signs back and
+			// eventually reaches the stats screen. The real progress stays
+			// in `known` and still shows in the hint.
 			exclude := s.prompt
 			return s.askNextKana(sc, known, exclude)
 		}

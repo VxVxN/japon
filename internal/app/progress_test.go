@@ -99,7 +99,37 @@ func TestMarkLevelCompletedIgnoresDuplicates(t *testing.T) {
 	var p ProgressData
 	p.MarkLevelCompleted("hiragana", 2)
 	p.MarkLevelCompleted("hiragana", 2)
-	if len(p.CompletedLevelsHiragana) != 1 || !p.LevelCompleted("hiragana", 2) {
+	// Level 1 is auto-marked together with level 2, but no duplicates appear.
+	if len(p.CompletedLevelsHiragana) != 2 || !p.LevelCompleted("hiragana", 2) {
 		t.Fatalf("levels = %v", p.CompletedLevelsHiragana)
+	}
+}
+
+func TestMarkLevelCompletedMarksEarlierLevels(t *testing.T) {
+	var p ProgressData
+	p.MarkLevelCompleted("katakana", 5)
+	for n := 1; n <= 5; n++ {
+		if !p.LevelCompleted("katakana", n) {
+			t.Fatalf("level %d not completed: %v", n, p.CompletedLevelsKatakana)
+		}
+	}
+	if p.LevelCompleted("katakana", 6) {
+		t.Fatalf("level 6 should stay open: %v", p.CompletedLevelsKatakana)
+	}
+	// The other script is untouched.
+	if len(p.CompletedLevelsHiragana) != 0 {
+		t.Fatalf("hiragana touched: %v", p.CompletedLevelsHiragana)
+	}
+	// Stored list stays sorted and duplicate-free after a later mark.
+	p.MarkLevelCompleted("katakana", 3)
+	p.MarkLevelCompleted("katakana", 7)
+	want := []int{1, 2, 3, 4, 5, 6, 7}
+	if len(p.CompletedLevelsKatakana) != len(want) {
+		t.Fatalf("levels = %v", p.CompletedLevelsKatakana)
+	}
+	for i, n := range want {
+		if p.CompletedLevelsKatakana[i] != n {
+			t.Fatalf("levels = %v", p.CompletedLevelsKatakana)
+		}
 	}
 }
