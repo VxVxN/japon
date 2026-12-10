@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 )
 
 const progressFileName = "japan_progress.json"
@@ -40,13 +41,26 @@ func intSet(list []int) map[int]bool {
 }
 
 // MarkLevelCompleted records that an exercise level of a script was finished.
+// Every earlier level of the same script is marked as passed too: reaching and
+// completing a level means everything before it was already cleared, so the
+// user never has to replay skipped lessons or tests after jumping ahead.
 // Duplicate entries are ignored.
 func (p *ProgressData) MarkLevelCompleted(script string, level int) {
+	p.markLevelUpTo(script, level)
+}
+
+// markLevelUpTo marks levels 1..level completed in ascending order, keeping the
+// stored list sorted. It is idempotent and cheap: already-present numbers are
+// skipped instead of duplicated.
+func (p *ProgressData) markLevelUpTo(script string, level int) {
 	f := p.completedLevels(script)
-	if intSet(*f)[level] {
-		return
+	have := intSet(*f)
+	for n := 1; n <= level; n++ {
+		if !have[n] {
+			*f = append(*f, n)
+		}
 	}
-	*f = append(*f, level)
+	sort.Ints(*f)
 }
 
 // LevelCompleted reports whether an exercise level was marked finished.
