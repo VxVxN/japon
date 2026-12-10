@@ -126,6 +126,7 @@ type Session struct {
 	levelDoneFlag bool            // level completion was already persisted
 	levelReview   bool            // current level is a test over earlier rows
 	levelRetake   bool            // finished lesson played again: every sign is asked
+	drillRepeat   bool            // free trainer run over a fully learned script
 	levelPassed   map[string]bool // kana answered correctly in the current test or retake
 	studyCards    []string        // study-phase card order (kana keys)
 	studyIdx      int             // currently shown study card (0-based)
@@ -397,6 +398,7 @@ func (s *Session) stopQuiz() {
 	s.levelDoneFlag = false
 	s.levelReview = false
 	s.levelRetake = false
+	s.drillRepeat = false
 	s.levelPassed = nil
 	s.studyCards = nil
 	s.studyIdx = 0
@@ -1104,16 +1106,11 @@ func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 	// stale badge or exclusion leaks across restarts.
 	s.askedTrack = map[string]bool{}
 	s.lastAsked = ""
-	if len(known) >= len(sc.table) {
-		s.stopQuiz()
-		return s.sendState(&State{
-			View:  ViewDone,
-			Title: sc.title + " уже выучена",
-			Back:  sectionPrefix + sc.name,
-			Done:  &DoneInfo{Message: fmt.Sprintf("Вы знаете все %d знаков. Сбросьте прогресс, чтобы пройти ещё раз.", len(sc.table))},
-		})
-	}
-	return s.askNextKana(sc, known, "")
+	// The trainer keeps working even when the script is fully learned: it turns
+	// into a repeat run over every sign (a quick check that nothing was
+	// forgotten), instead of dead-ending on a "already learned" screen.
+	repeat := len(known) >= len(sc.table)
+	return s.askNextKana(sc, known, "", repeat)
 }
 
 // askNextKana picks a random unknown kana, stores it as the pending prompt
@@ -1122,10 +1119,14 @@ func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 // they are known), but exclude — the kana just answered incorrectly — is
 // never picked again as the immediate next question when any other pending
 // kana is available; it returns later in the rotation instead.
-func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude string) bool {
+//
+// The repeat flag marks a trainer run over an already fully learned script:
+// every sign joins the pool again so the user can keep drilling, and the
+// hint says this is a repetition rather than new material.
+func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude string, repeat bool) bool {
 	pool := make([]string, 0, len(sc.table))
 	for k := range sc.table {
-		if !known[k] {
+		if repeat || !known[k] {
 			pool = append(pool, k)
 		}
 	}
@@ -1165,7 +1166,12 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 	s.prompt = k
 	s.lastAsked = k
 	s.trackKey(k)
+	s.drillRepeat = repeat
 	s.awaiting = awaitAnswer
+	hint := fmt.Sprintf("Уже выучено: %d из %d", knownIntersection(known, sc.table), len(sc.table))
+	if repeat {
+		hint = fmt.Sprintf("Повторение · все %d знаков выучены", len(sc.table))
+	}
 	return s.sendState(&State{
 		View:  ViewQuiz,
 		Title: sc.title,
@@ -1176,7 +1182,7 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 			Input:   true,
 			Retry:   s.retryPool[k],
 			Section: sc.name,
-			Hint:    fmt.Sprintf("Уже выучено: %d из %d", knownIntersection(known, sc.table), len(sc.table)),
+			Hint:    hint,
 			Table:   kanaTable(sc.table),
 		},
 	})
@@ -1205,13 +1211,18 @@ func (s *Session) handleAnswer(value string) bool {
 		}
 		p := s.app.LoadProgress()
 		known := s.knownSet(sc.table, *sc.knownField(&p))
-		if knownIntersection(known, sc.table) >= len(sc.table) {
+		// In a normal run the rotation ends with the stats screen once nothing
+		// unknown is left. In a repeat run over a fully learned script the whole
+		// table is the deck: it ends when every sign has been asked (askNextKana
+		// then runs out of candidates), so the drill keeps working after the
+		// kana course is finished.
+		if !s.drillRepeat && knownIntersection(known, sc.table) >= len(sc.table) {
 			return s.showKanaStats(sc, known)
 		}
 		// The just-answered kana must not come back as the very next question;
 		// pass it as the exclusion so the rotation moves on to another one.
 		exclude := s.prompt
-		return s.askNextKana(sc, known, exclude)
+		return s.askNextKana(sc, known, exclude, s.drillRepeat)
 	}
 
 	// Level study phase: the client navigates the deck over the "answer"
