@@ -346,7 +346,3 @@ func (s *Session) stopQuiz() {
 	s.studyCards = nil
 	s.studyIdx = 0
 }
-
-// ---------- phrases flow ----------
-
-const phrasePromptPrefix = "phrase:"
