@@ -127,10 +127,22 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 			pool = fresh
 		} else if retryLeft := retryKeys(pool, s.retryPool, exclude); len(retryLeft) > 0 {
 			pool = retryLeft
-		} else if len(pool) == 0 {
+		} else if len(pool) == 0 && !s.drillRepeat {
 			// Only the just-missed kana is left in the retry pool: show it
 			// again later in the rotation, but never as this immediate card.
 			return s.showKanaStats(sc, known)
+		} else if len(pool) == 0 {
+			// Repeat run over a fully learned script: every sign has been
+			// asked during this cycle and none is pending in the retry pool,
+			// so the deck would be empty. Instead of ending after a single
+			// question, start a new cycle over the whole table — the trainer
+			// keeps working while all signs are known. The just-answered
+			// sign is still excluded from this immediate card.
+			s.askedTrack = map[string]bool{}
+			for k := range sc.table {
+				pool = append(pool, k)
+			}
+			pool = withoutKeys(pool, exclude)
 		}
 	}
 	k, ok := s.pickQuizKey(pool, exclude)
