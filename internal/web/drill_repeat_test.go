@@ -111,3 +111,42 @@ func TestDrillStillSkipsKnownKana(t *testing.T) {
 		t.Fatalf("normal trainer must end with stats once all unknown are answered, got %q", end.View)
 	}
 }
+
+// TestDrillRepeatRunsManyQuestions verifies the trainer over a fully learned
+// script keeps asking many questions in a row (new cycles start when the
+// deck runs out) instead of ending after one sign.
+func TestDrillRepeatRunsManyQuestions(t *testing.T) {
+s, f, p := newTestSession(t)
+for k := range data.Hiragana {
+p.KnownHiragana = append(p.KnownHiragana, k)
+}
+if !s.handleSelect("drill:hiragana") {
+t.Fatal("start trainer failed")
+}
+prev := ""
+asked := 0
+for i := 0; i < 3*len(data.Hiragana); i++ {
+st := lastState(t, f)
+if st.View != ViewQuiz || st.Quiz == nil || !st.Quiz.Input {
+t.Fatalf("question %d: expected an active quiz card, got view %q", asked, st.View)
+}
+k := st.Quiz.Prompt
+if data.Hiragana[k] == "" {
+t.Fatalf("question %d: bad prompt %q", asked, k)
+}
+if k == prev {
+t.Fatalf("same prompt twice in a row: %s", k)
+}
+prev = k
+asked++
+if i%5 == 0 {
+s.handleAnswer("не-то") // wrong sometimes -> retry pool
+} else {
+s.handleAnswer(data.Hiragana[k])
+}
+s.handleAnswer("")
+}
+if asked != 3*len(data.Hiragana) {
+t.Fatalf("asked %d", asked)
+}
+}
