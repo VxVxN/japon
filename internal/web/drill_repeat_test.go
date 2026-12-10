@@ -3,7 +3,7 @@ package web
 import (
 	"testing"
 
-	"test/internal/data"
+	"japan/internal/data"
 )
 
 // TestDrillWorksAfterScriptLearned checks the trainer keeps working even when

@@ -74,14 +74,14 @@ func (s *Session) startKanaQuiz(sc *scriptSpec) bool {
 	// stale badge or exclusion leaks across restarts.
 	s.askedTrack = map[string]bool{}
 	s.lastAsked = ""
-	if len(known) >= len(sc.table) {
-		s.stopQuiz()
-		return s.sendState(&State{
-			View:  ViewDone,
-			Title: sc.title + " уже выучена",
-			Back:  sectionPrefix + sc.name,
-			Done:  &DoneInfo{Message: fmt.Sprintf("Вы знаете все %d знаков. Сбросьте прогресс, чтобы пройти ещё раз.", len(sc.table))},
-		})
+	// When the whole script is already known the trainer does not dead-end on
+	// an "already learned" screen: it starts a repeat run over all signs, so
+	// the user can drill the script again without resetting the progress. The
+	// known set is emptied only for the rotation deck — the real progress
+	// stays untouched and the hint still shows how many signs are mastered.
+	s.drillRepeat = len(known) >= len(sc.table)
+	if s.drillRepeat {
+		known = map[string]bool{}
 	}
 	return s.askNextKana(sc, known, "")
 }
@@ -142,7 +142,7 @@ func (s *Session) askNextKana(sc *scriptSpec, known map[string]bool, exclude str
 			Input:   true,
 			Retry:   s.retryPool[k],
 			Section: sc.name,
-			Hint:    fmt.Sprintf("Уже выучено: %d из %d", knownIntersection(known, sc.table), len(sc.table)),
+			Hint:    s.kanaProgressHint(sc, known),
 			Table:   kanaTable(sc.table),
 		},
 	})
@@ -171,6 +171,14 @@ func (s *Session) handleAnswer(value string) bool {
 		}
 		p := s.app.LoadProgress()
 		known := s.knownSet(sc.table, *sc.knownField(&p))
+		if s.drillRepeat {
+			// Repeat run over a fully learned script: the rotation deck is
+			// the whole table, so keep asking until it is exhausted instead
+			// of ending on the first "everything known" check. The real
+			// progress stays in `known` and still shows in the hint.
+			exclude := s.prompt
+			return s.askNextKana(sc, known, exclude)
+		}
 		if knownIntersection(known, sc.table) >= len(sc.table) {
 			return s.showKanaStats(sc, known)
 		}
