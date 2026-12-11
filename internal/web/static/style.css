@@ -173,6 +173,9 @@ body {
 }
 
 .screen {
+  /* min-width:0 matters: .stage-card is a grid item and without it the
+     screen could grow past its column with wide content (long phrases). */
+  min-width: 0;
   flex: 1;
   overflow: auto;
   padding: 28px clamp(20px, 4vw, 40px);
@@ -633,6 +636,10 @@ body {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+
+/* The phrase trainer renders into .study-wrap as well; keep it shrinkable
+   inside the screen so wide content wraps instead of overflowing. */
+.study-wrap, .quiz-wrap { min-width: 0; }
 
 .badge-retry {
   display: inline-block;

@@ -34,6 +34,16 @@ func ServeIndex(w http.ResponseWriter, r *http.Request) {
 
 // StaticHandler serves the embedded assets under the given URL prefix
 // (e.g. "/static/").
+//
+// Assets are compiled into the binary and only change on redeploy, so they
+// must be served with no-cache validators: without them browsers reuse a
+// stale style.css/app.js after an update (users kept seeing the old layout
+// that pushed long phrases outside their cards even though the fix was in
+// the running binary).
 func StaticHandler(prefix string) http.Handler {
-	return http.StripPrefix(prefix, http.FileServer(http.FS(Static())))
+	inner := http.StripPrefix(prefix, http.FileServer(http.FS(Static())))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		inner.ServeHTTP(w, r)
+	})
 }
