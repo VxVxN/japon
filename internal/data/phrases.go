@@ -1,6 +1,9 @@
 package data
 
-import "maps"
+import (
+	"maps"
+	"sort"
+)
 
 // Phrase categories shown by the phrases learning flow.
 var (
@@ -22,6 +25,11 @@ var (
 		"コーヒー、ください。":     "Coffee, please.",
 		"バナナはやすいです。":     "The banana is cheap.",
 		"うどんはおいしいです。":    "Udon is tasty.",
+		// The pair that lets «большой и вкусный» be learned as one phrase: these
+		// two sentences are the only place where おおきい and おいしい occur together,
+		// so learning them frees both words for the dictionary.
+		"おおきくておいしいパン。":    "Big and tasty bread.",
+		"みせはおおきくておいしいです。": "The shop is big and tasty.",
 	}
 	CommonPhrases = map[string]string{
 		"こんばんは。":  "Good evening!",
@@ -84,6 +92,40 @@ var (
 		"こうえんはどこですか。":  "Where is the park?",
 	}
 )
+
+// PhraseWithAll returns the catalog phrase that contains every one of the
+// given words in its tokenization, and whether such a phrase exists. Several
+// phrases may match; the first hit in sorted order is returned so the choice
+// stays stable across runs.
+func PhraseWithAll(words ...string) (string, bool) {
+	all := AllPhrases()
+	keys := make([]string, 0, len(all))
+	for k := range all {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		toks := PhraseWords(k)
+		ok := true
+		for _, w := range words {
+			found := false
+			for _, t := range toks {
+				if t == w {
+					found = true
+					break
+				}
+			}
+			if !found {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return k, true
+		}
+	}
+	return "", false
+}
 
 // AllPhrases merges every category into a single map.
 func AllPhrases() map[string]string {
