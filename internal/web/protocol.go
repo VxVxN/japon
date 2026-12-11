@@ -144,6 +144,7 @@ type WordList struct {
 type WordItem struct {
 	Text        string `json:"text"`
 	Translation string `json:"translation"`
+	Known       bool   `json:"known,omitempty"` // every phrase containing it is learned
 }
 
 // MenuItem is one card of a menu (the main menu or a section menu).
