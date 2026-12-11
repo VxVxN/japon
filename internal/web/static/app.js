@@ -50,46 +50,22 @@
 
   // ---------- japanese text-to-speech ----------
 
-  function isLang(v, prefix) {
-    return (v.lang || "").toLowerCase().indexOf(prefix) === 0;
-  }
-
-  function hasVoiceWith(prefix) {
-    if (!("speechSynthesis" in window)) return false;
-    var voices = window.speechSynthesis.getVoices() || [];
-    for (var i = 0; i < voices.length; i++) {
-      if (isLang(voices[i], prefix)) return true;
-    }
-    return false;
-  }
-
-  function pickJapaneseVoice() {
-    var voices = window.speechSynthesis.getVoices() || [];
-    for (var i = 0; i < voices.length; i++) {
-      // Prefer Google's Japanese voice when available (best quality).
-      if (isLang(voices[i], "ja") && /google/i.test(voices[i].name)) return voices[i];
-    }
-    for (var j = 0; j < voices.length; j++) {
-      if (isLang(voices[j], "ja")) return voices[j];
-    }
-    return null;
-  }
-
   function speakJapanese(text, rate) {
     if (!text || !("speechSynthesis" in window)) return false;
-    var voices = window.speechSynthesis.getVoices() || [];
-    // Voices load asynchronously; an empty list is not "no Japanese voice".
-    // Only refuse when the engine would fall back to a Russian voice and
-    // mangle the Japanese text. Otherwise speak with lang ja-JP.
-    if (voices.length > 0 && !hasVoiceWith("ja") && hasVoiceWith("ru")) {
-      return false;
-    }
     try { window.speechSynthesis.cancel(); } catch (e) {}
     var u = new SpeechSynthesisUtterance(String(text));
+    // Always hand the utterance to the engine with ja-JP and without an
+    // explicitly selected voice: engines pick their own Japanese backend
+    // (a robotic Google TTS rendering of the phrase is much better than
+    // staying silent because no "ja" voice is listed), and forcing a
+    // non-Japanese voice here was what broke pronunciation before.
     u.lang = "ja-JP";
-    u.rate = rate || 0.9;
-    var ja = pickJapaneseVoice();
-    if (ja) u.voice = ja;
+    u.pitch = 1;
+    u.volume = 1;
+    // Slightly faster default: Chrome's network voice ("Google 日本語") is
+    // inherently a bit slow/deliberate, so 0.95 keeps phrases intelligible
+    // without dragging. Callers may override (kana are spoken slower).
+    u.rate = rate || 0.95;
     window.speechSynthesis.speak(u);
     return true;
   }
