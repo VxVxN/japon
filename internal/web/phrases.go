@@ -11,17 +11,20 @@ import (
 
 const phrasePromptPrefix = "phrase:"
 
-// showPhraseSection is the hub opened from "Учим фразы": the trainer (the
-// flow that used to start immediately), the full phrase list, dialogues
-// composed from those phrases, and the dictionary of their words.
+// showPhraseSection is the hub opened from "Учим фразы": the lessons (the
+// level course built by data.PhraseLevels, shared with the kana scripts),
+// the trainer (the flow that used to start immediately), the full phrase
+// list, dialogues composed from those phrases, and the dictionary of their
+// words.
 func (s *Session) showPhraseSection() bool {
 	s.stopQuiz()
 	return s.sendState(&State{
 		View:     ViewMenu,
 		Title:    "Учим фразы",
-		Subtitle: "Тренажёр, список, диалоги или словарь слов из фраз",
+		Subtitle: "Уроки по каталогу, тренажёр, список, диалоги или словарь слов из фраз",
 		Back:     app.DestMainMenu,
 		Menu: []MenuItem{
+			{ID: levelsPrefix + "phrases", Label: "Уроки", Hint: "Уровни по 5 фраз с тестами", Icon: "pencil"},
 			{ID: drillPrefix + "phrases", Label: "Тренажёр", Hint: "Отмечайте, можете ли перевести", Icon: "play"},
 			{ID: listPrefix + "phrases", Label: "Список фраз", Hint: "Перевод и озвучка по нажатию", Icon: "book"},
 			{ID: dialogPrefix + "phrases", Label: "Диалоги", Hint: dialogueCountLabel(len(data.Dialogues())), Icon: "chat"},

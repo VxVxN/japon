@@ -279,13 +279,16 @@
 
   // ---------- kana levels ----------
 
-  // renderLevels draws the level picker of a script section: one card per
-  // exercise level with its progress bar, new-sign count and lock/done state.
+  // renderLevels draws the level picker of a course section (a kana script or
+  // the phrase catalog): one card per exercise level with its progress bar,
+  // new-item count and lock/done state.
   function renderLevels(root, state) {
     var list = state.levels;
     if (!list) return;
     if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
 
+    var sectionNames = {hiragana: "Хирагана", katakana: "Катакана", phrases: "Фразы"};
+    var isPhrase = list.section === "phrases";
     var done = 0, total = 0;
     (list.levels || []).forEach(function (l) {
       total++;
@@ -293,7 +296,7 @@
     });
     var head = el("div", "levels-head");
     head.appendChild(el("span", "levels-caption",
-      "Раздел «" + (list.section === "katakana" ? "Катакана" : "Хирагана") + "»"));
+      "Раздел «" + (sectionNames[list.section] || "Хирагана") + "»"));
     head.appendChild(el("span", "levels-count", done + " / " + total + " уровней пройдено"));
     root.appendChild(head);
 
@@ -329,7 +332,7 @@
       fill.style.width = ((l.total || 0) > 0 ? Math.round(100 * frac / l.total) : 0) + "%";
       bar.appendChild(fill);
       card.appendChild(bar);
-      card.appendChild(el("div", "lc-progress-num", frac + " / " + (l.total || 0) + " знаков"));
+      card.appendChild(el("div", "lc-progress-num", frac + " / " + (l.total || 0) + (isPhrase ? " фраз" : " знаков")));
 
       if (l.locked) {
         card.disabled = true;
