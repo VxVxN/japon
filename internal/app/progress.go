@@ -16,6 +16,10 @@ type ProgressData struct {
 	KnownKatakana []string `json:"known_katakana"`
 	// KnownPhrases lists phrase keys (Japanese sentences) the user can translate.
 	KnownPhrases []string `json:"known_phrases"`
+	// KnownWords lists the dictionary words whose every phrase is learned. It
+	// is derived from KnownPhrases and persisted so an older progress file
+	// keeps its word marks; it is rebuilt whenever a phrase is marked learned.
+	KnownWords []string `json:"known_words,omitempty"`
 	// KnownDialogues lists titles the user marked as learned.
 	KnownDialogues []string `json:"known_dialogues,omitempty"`
 	// CompletedLevelsHiragana and CompletedLevelsKatakana are exercise levels
@@ -80,7 +84,10 @@ func (p *ProgressData) Clear(area string) {
 		p.KnownKatakana = nil
 		p.CompletedLevelsKatakana = nil
 	case "phrases":
+		// Words are learned through phrases only, so a phrase reset drops
+		// their marks together with the phrases.
 		p.KnownPhrases = nil
+		p.KnownWords = nil
 	case "dialogues":
 		p.KnownDialogues = nil
 	}
