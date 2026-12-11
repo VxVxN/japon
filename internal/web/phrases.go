@@ -129,20 +129,71 @@ func dialogueTitleTable() map[string]string {
 
 // showPhraseDict renders every unique word of the phrase tables. Speech is
 // handled in the browser; opening the dictionary does not mark anything learned.
+// A word counts as learned once every phrase it appears in is learned; those
+// words are listed first (green cards), the rest follow.
 func (s *Session) showPhraseDict() bool {
 	s.stopQuiz()
 	words := data.PhraseDictionary()
+	p := s.app.LoadProgress()
+	known := s.knownSet(s.phraseTable, p.KnownPhrases)
+	knownWord := make(map[string]bool, len(words))
+	for _, w := range words {
+		knownWord[w.Text] = s.wordIsKnown(w.Text, known)
+	}
+	// Learned words first, unknown ones after; inside each group the original
+	// (alphabetical) order of the dictionary is kept.
+	order := make([]int, len(words))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return knownWord[words[order[a]].Text] && !knownWord[words[order[b]].Text]
+	})
 	items := make([]WordItem, len(words))
-	for i, w := range words {
-		items[i] = WordItem{Text: w.Text, Translation: w.Translation}
+	knownCount := 0
+	for i, idx := range order {
+		w := words[idx]
+		kn := knownWord[w.Text]
+		if kn {
+			knownCount++
+		}
+		items[i] = WordItem{Text: w.Text, Translation: w.Translation, Known: kn}
+	}
+	subtitle := "Нажмите на слово, чтобы услышать его"
+	if knownCount > 0 {
+		subtitle = fmt.Sprintf("Выученные (%d) — в начале списка. Нажмите на слово, чтобы услышать его", knownCount)
 	}
 	return s.sendState(&State{
 		View:     ViewDict,
 		Title:    "Словарь",
-		Subtitle: "Нажмите на слово, чтобы услышать его",
+		Subtitle: subtitle,
 		Back:     phraseSection,
 		Dict:     &WordList{Words: items, Total: len(items)},
 	})
+}
+
+// wordIsKnown reports whether the dictionary word is mastered: it is known
+// when every phrase of the catalog that contains it is marked as learned.
+func (s *Session) wordIsKnown(word string, knownPhrases map[string]bool) bool {
+	seen := false
+	for phrase := range s.phraseTable {
+		words, _ := data.TokenizePhrase(phrase)
+		hit := false
+		for _, w := range words {
+			if w == word {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			continue
+		}
+		seen = true
+		if !knownPhrases[phrase] {
+			return false
+		}
+	}
+	return seen
 }
 
 // wordCountLabel is the dictionary counter, with the Russian plural of «слово».

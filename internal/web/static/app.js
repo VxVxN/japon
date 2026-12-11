@@ -699,7 +699,8 @@
   }
 
   // renderDict draws every unique word from the phrases. The gloss is always
-  // visible; a click speaks the Japanese word.
+  // visible; a click speaks the Japanese word. Learned words come first (the
+  // server sorts them) and are drawn as green cards.
   function renderDict(root, state) {
     var dict = state.dict;
     if (!dict) return;
@@ -712,12 +713,16 @@
     if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
     var grid = el("div", "dict-grid");
     (dict.words || []).forEach(function (word) {
-      var card = el("button", "dict-card");
+      var card = el("button", "dict-card" + (word.known ? " known" : ""));
       card.type = "button";
       card.title = "Произнести слово";
       var top = el("div", "dw-top");
       top.appendChild(el("span", "dw-jp", word.text));
-      top.appendChild(icon("volume", "tiny"));
+      if (word.known) {
+        top.appendChild(icon("check", "tiny"));
+      } else {
+        top.appendChild(icon("volume", "tiny"));
+      }
       card.appendChild(top);
       card.appendChild(el("span", "dw-tr", word.translation || ""));
       card.addEventListener("click", function () {

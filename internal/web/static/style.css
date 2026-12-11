@@ -937,6 +937,17 @@ body {
 }
 .dict-card:active { transform: scale(.985); }
 .dict-card.speak-warn { border-color: var(--warn); }
+/* learned words: green tiles */
+.dict-card.known {
+  background: rgba(87, 217, 163, .10);
+  border-color: rgba(87, 217, 163, .45);
+}
+.dict-card.known:hover {
+  background: rgba(87, 217, 163, .16);
+  border-color: rgba(87, 217, 163, .65);
+}
+.dict-card.known .icon { color: var(--ok); }
+.dict-card.known:hover .icon { color: var(--ok); }
 .dw-top {
   display: flex;
   align-items: center;
