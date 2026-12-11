@@ -47,7 +47,7 @@ func (s *Session) phraseCourse() *levelCourseSpec {
 		title:      "Фразы",
 		table:      s.phraseTable,
 		knownField: func(p *app.ProgressData) *[]string { return &p.KnownPhrases },
-		order:      func(keys []string) []string { return data.PhraseOrder(setOfKeys(keys)) },
+		order:      func(keys []string) []string { return data.PhraseOrder(mapFromSet(setOfKeys(keys))) },
 	}
 }
 
