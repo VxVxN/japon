@@ -218,62 +218,90 @@ func (s *Session) recomputeKnownWords(p *app.ProgressData) {
 }
 
 // learnPhrase marks one phrase as learned and — the point of this flow — also
-// marks the words of that phrase as learned whenever no unknown phrase keeps
-// using them any more. The updated progress is persisted once.
+// marks the words of that phrase as learned. A content word (nouns, adjectives,
+// verbs, ... everything except particles and set greetings) is marked right
+// away: having translated a sentence that uses it means the user knows it, even
+// if other sentences still contain it. Words shared with phrases that are not
+// learned yet therefore do land in the dictionary instead of waiting for the
+// whole catalog.
+//
+// Grammatical words (the topic particle は, です, greetings like こんにちは) are
+// too frequent to mean anything on their own, so they keep the strict rule and
+// only become known once every phrase containing them is learned.
+//
+// The updated progress is persisted once by the caller.
 func (s *Session) learnPhrase(p *app.ProgressData, key string) {
 	known := s.knownSet(s.phraseTable, p.KnownPhrases)
 	known[key] = true
 	p.KnownPhrases = sortedKeyList(known)
 
-	marks := data.PhraseWords(key)
-	if len(marks) == 0 {
-		recompute := false
-		for _, w := range p.KnownWords {
-			if phraseHasWord(key, w) {
-				recompute = true
-				break
-			}
-		}
-		if recompute {
-			s.recomputeKnownWords(p)
-		}
-		return
-	}
-
-	hits := s.phrasesWithWords(marks)
-	// Only the stored marks count as "already known" here: the recomputation of
-	// knownWordSet would already treat this very phrase as learned.
 	stored := make(map[string]bool, len(p.KnownWords))
 	for _, w := range p.KnownWords {
 		stored[w] = true
 	}
-	newly := make([]string, 0, len(marks))
-	for _, w := range marks {
-		if stored[w] {
-			continue
-		}
-		all := true
-		for _, ph := range hits[w] {
-			if !known[ph] {
-				all = false
-				break
-			}
-		}
-		if all {
-			newly = append(newly, w)
-		}
-	}
-	if len(newly) == 0 {
-		return
-	}
+
 	set := map[string]bool{}
 	for _, w := range p.KnownWords {
 		set[w] = true
 	}
-	for _, w := range newly {
-		set[w] = true
+	changed := false
+	for _, w := range data.PhraseWords(key) {
+		if stored[w] {
+			continue
+		}
+		if !isGrammarWord(w) && !s.wordIsKnown(w, known) {
+			// Content word: learning this very phrase is enough.
+			set[w] = true
+			changed = true
+			continue
+		}
+		// Grammar word (or already mastered by the strict rule): mark it only
+		// when no unlearned phrase keeps using it.
+		if s.wordIsKnown(w, known) {
+			set[w] = true
+			changed = true
+		}
 	}
-	p.KnownWords = sortedKeyList(set)
+	if changed {
+		p.KnownWords = sortedKeyList(set)
+		return
+	}
+	// Nothing new was earned here; still reconcile the stored list with the
+	// phrases (e.g. progress saved before words were persisted at all).
+	recompute := false
+	for _, w := range p.KnownWords {
+		if phraseHasWord(key, w) {
+			recompute = true
+			break
+		}
+	}
+	if recompute {
+		s.recomputeKnownWords(p)
+	}
+}
+
+// grammarWords are the function words of the phrase lexicon: particles, the
+// copula and the fixed greetings. They appear in so many sentences that seeing
+// them in one learned phrase proves nothing, so they are only marked known once
+// every phrase containing them is learned. Every other lexicon entry is a
+// content word and is marked as soon as one of its phrases is learned.
+var grammarWords = map[string]bool{
+	// Particles and conjunctions.
+	"は": true, "か": true, "と": true,
+	// Copula and its endings.
+	"です": true,
+	// Set phrases used as whole utterances.
+	"はい":       true,
+	"いいえ":     true,
+	"こんにちは": true,
+	"こんばんは": true,
+	"さようなら": true,
+}
+
+// isGrammarWord reports whether the dictionary word is a function word that
+// must wait for all of its phrases before being marked as known.
+func isGrammarWord(word string) bool {
+	return grammarWords[word]
 }
 
 // phrasesWithWords maps each of the given words to the catalog phrases whose
