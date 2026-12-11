@@ -109,13 +109,14 @@ type Session struct {
 	prompt       string // current question prompt (kana symbol / phrase key)
 	pendingReset *resetTarget
 
-	// Level-based course state (see levelsFor / phraseLevelsFor / startLevel).
-	// The same machine drives the kana scripts and the phrase catalog; for
-	// phrases levelScr is nil and levelItems holds the phrase keys instead of
-	// kana (see levelSection / levelItemsMap).
+	// Level-based course state (see levelsFor / PhraseLevels / startLevel).
+	// The same machine drives the kana scripts and the phrase catalog: for
+	// phrases levelScr is nil, levelCourse is "phrases" and levelKana holds
+	// phrase keys instead of kana.
 	levelScr      *scriptSpec     // script of the running kana level course
+	levelCourse   string          // course id of a running level ("phrases" when levelScr is nil)
 	levelNo       int             // current level number (0 = no level active)
-	levelKana     []string        // pending quiz pool of the level
+	levelKana     []string        // pending quiz pool of the level (kana or phrase keys)
 	levelAll      map[string]bool // every item (kana or phrase) the level covers
 	levelDoneFlag bool            // level completion was already persisted
 	levelReview   bool            // current level is a test over earlier items
@@ -340,6 +341,7 @@ func (s *Session) stopQuiz() {
 	// The level course is bound to one screen at a time; leaving any view
 	// abandons the running level (its already-known kana stay persisted).
 	s.levelScr = nil
+	s.levelCourse = ""
 	s.levelNo = 0
 	s.levelKana = nil
 	s.levelAll = nil
