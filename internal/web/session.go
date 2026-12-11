@@ -109,24 +109,30 @@ type Session struct {
 	prompt       string // current question prompt (kana symbol / phrase key)
 	pendingReset *resetTarget
 
-	// Level-based kana course state (see levelsFor / startLevel).
-	levelScr      *scriptSpec     // script of the running level course
+	// Level-based course state (see levelsFor / PhraseLevels / startLevel).
+	// The same machine drives the kana scripts and the phrase catalog: for
+	// phrases levelScr is nil, levelCourse is "phrases" and levelKana holds
+	// phrase keys instead of kana.
+	levelScr      *scriptSpec     // script of the running kana level course
+	levelCourse   string          // course id of a running level ("phrases" when levelScr is nil)
 	levelNo       int             // current level number (0 = no level active)
-	levelKana     []string        // pending quiz pool of the level
-	levelAll      map[string]bool // every kana the level covers
+	levelKana     []string        // pending quiz pool of the level (kana or phrase keys)
+	levelAll      map[string]bool // every item (kana or phrase) the level covers
 	levelDoneFlag bool            // level completion was already persisted
-	levelReview   bool            // current level is a test over earlier rows
-	levelRetake   bool            // finished lesson played again: every sign is asked
+	levelReview   bool            // current level is a test over earlier items
+	levelRetake   bool            // finished lesson played again: every item is asked
 	drillRepeat   bool            // free trainer run over a fully learned script
-	levelPassed   map[string]bool // kana answered correctly in the current test or retake
-	studyCards    []string        // study-phase card order (kana keys)
+	levelPassed   map[string]bool // items answered correctly in the current test or retake
+	studyCards    []string        // study-phase card order (kana or phrase keys)
 	studyIdx      int             // currently shown study card (0-based)
 
 	hiraScr, kataScr scriptSpec
 	// Cached level schedules of both scripts (the tables are static, so the
 	// schedule is built once per session).
 	hiraLevels, kataLevels []*data.Level
-	phraseTable            map[string]string
+	// Cached level schedule of the phrase course (its catalog is static too).
+	phraseLevels []*data.PhraseLevel
+	phraseTable  map[string]string
 	// askedTracks which keys were already shown during the current quiz run.
 	// The rotation prefers not-yet-asked material first and only cycles back
 	// to previously shown items once everything else is exhausted; that is
@@ -335,6 +341,7 @@ func (s *Session) stopQuiz() {
 	// The level course is bound to one screen at a time; leaving any view
 	// abandons the running level (its already-known kana stay persisted).
 	s.levelScr = nil
+	s.levelCourse = ""
 	s.levelNo = 0
 	s.levelKana = nil
 	s.levelAll = nil
