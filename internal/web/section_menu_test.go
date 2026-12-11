@@ -109,11 +109,31 @@ func TestPhraseSectionMenu(t *testing.T) {
 			t.Fatalf("dictionary hint = %q", it.Hint)
 		}
 	}
-	if got["drill:phrases"] != "Тренажёр" || got["list:phrases"] != "Список фраз" || got["dialogues:phrases"] != "Диалоги" || got["dict:phrases"] != "Словарь" {
+	if got["levels:phrases"] != "Уроки" || got["drill:phrases"] != "Тренажёр" || got["list:phrases"] != "Список фраз" || got["dialogues:phrases"] != "Диалоги" || got["dict:phrases"] != "Словарь" {
 		t.Fatalf("phrases menu = %+v", st.Menu)
 	}
-	if st.Menu[2].Hint != dialogueCountLabel(len(data.Dialogues())) {
-		t.Fatalf("dialogue hint = %q", st.Menu[2].Hint)
+	if st.Menu[3].Hint != dialogueCountLabel(len(data.Dialogues())) {
+		t.Fatalf("dialogue hint = %q", st.Menu[3].Hint)
+	}
+
+	// The phrase hub exposes the level course: opening "Уроки" must render
+	// the catalog schedule (study lessons and tests), not the kana one.
+	if !s.handleSelect("levels:phrases") {
+		t.Fatal("open phrase lessons failed")
+	}
+	st = lastState(t, f)
+	if st.View != ViewLevels || st.Levels == nil || st.Levels.Section != "phrases" {
+		t.Fatalf("phrase lessons view = %+v", st)
+	}
+	if st.Back != "section:phrases" {
+		t.Fatalf("phrase lessons back = %q", st.Back)
+	}
+	if len(st.Levels.Levels) != len(data.PhraseLevels()) {
+		t.Fatalf("phrase lessons = %d cards, schedule has %d levels", len(st.Levels.Levels), len(data.PhraseLevels()))
+	}
+	first := st.Levels.Levels[0]
+	if first.Number != 1 || first.Locked || first.Review || first.NewCount == 0 {
+		t.Fatalf("first phrase lesson = %+v", first)
 	}
 
 	if !s.handleSelect("list:phrases") {

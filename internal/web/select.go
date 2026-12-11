@@ -9,6 +9,11 @@ import (
 func (s *Session) handleSelect(dest string) bool {
 	switch {
 	case strings.HasPrefix(dest, levelsPrefix):
+		// The level map exists for the kana scripts and for the phrase course;
+		// withScript only knows the scripts, so phrases are routed separately.
+		if name := strings.TrimPrefix(dest, levelsPrefix); name == "phrases" {
+			return s.showCourseLevels(s.phraseCourse())
+		}
 		return s.withScript(strings.TrimPrefix(dest, levelsPrefix), s.showLevels)
 	case strings.HasPrefix(dest, levelPrefix):
 		return s.selectLevel(strings.TrimPrefix(dest, levelPrefix))
