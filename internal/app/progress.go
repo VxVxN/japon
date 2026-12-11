@@ -27,11 +27,18 @@ type ProgressData struct {
 	// the explicit list is what marks a review test as passed.
 	CompletedLevelsHiragana []int `json:"completed_levels_hiragana,omitempty"`
 	CompletedLevelsKatakana []int `json:"completed_levels_katakana,omitempty"`
+	// CompletedLevelsPhrases is the same list for the phrase level course:
+	// study lessons are implied by their known phrases, the explicit numbers
+	// mark the tests that were passed.
+	CompletedLevelsPhrases []int `json:"completed_levels_phrases,omitempty"`
 }
 
 func (p *ProgressData) completedLevels(script string) *[]int {
-	if script == "katakana" {
+	switch script {
+	case "katakana":
 		return &p.CompletedLevelsKatakana
+	case "phrases":
+		return &p.CompletedLevelsPhrases
 	}
 	return &p.CompletedLevelsHiragana
 }
@@ -85,9 +92,11 @@ func (p *ProgressData) Clear(area string) {
 		p.CompletedLevelsKatakana = nil
 	case "phrases":
 		// Words are learned through phrases only, so a phrase reset drops
-		// their marks together with the phrases.
+		// their marks together with the phrases. The level-course flags go
+		// too, so both lessons and tests reopen.
 		p.KnownPhrases = nil
 		p.KnownWords = nil
+		p.CompletedLevelsPhrases = nil
 	case "dialogues":
 		p.KnownDialogues = nil
 	}
