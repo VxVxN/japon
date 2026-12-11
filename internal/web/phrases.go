@@ -129,17 +129,14 @@ func dialogueTitleTable() map[string]string {
 
 // showPhraseDict renders every unique word of the phrase tables. Speech is
 // handled in the browser; opening the dictionary does not mark anything learned.
-// A word counts as learned once every phrase it appears in is learned; those
-// words are listed first (green cards), the rest follow.
+// A word counts as learned once every phrase it appears in is learned — marks
+// are written to the progress when a phrase is learned (see learnPhrase), so
+// those words are listed first (green cards), the rest follow.
 func (s *Session) showPhraseDict() bool {
 	s.stopQuiz()
 	words := data.PhraseDictionary()
 	p := s.app.LoadProgress()
-	known := s.knownSet(s.phraseTable, p.KnownPhrases)
-	knownWord := make(map[string]bool, len(words))
-	for _, w := range words {
-		knownWord[w.Text] = s.wordIsKnown(w.Text, known)
-	}
+	knownWord := s.knownWordSet(p)
 	// Learned words first, unknown ones after; inside each group the original
 	// (alphabetical) order of the dictionary is kept.
 	order := make([]int, len(words))
@@ -172,20 +169,31 @@ func (s *Session) showPhraseDict() bool {
 	})
 }
 
+// knownWordSet is the set of learned dictionary words of a progress snapshot.
+// Words are marked when their phrases are learned (see learnPhrase), so the
+// stored list is authoritative; it is unioned with a recomputation from the
+// learned phrases so progress saved before words were persisted, or a word
+// whose last phrase was marked elsewhere, still shows up as learned.
+func (s *Session) knownWordSet(p app.ProgressData) map[string]bool {
+	out := make(map[string]bool, len(p.KnownWords))
+	for _, w := range p.KnownWords {
+		out[w] = true
+	}
+	known := s.knownSet(s.phraseTable, p.KnownPhrases)
+	for _, w := range data.PhraseDictionary() {
+		if s.wordIsKnown(w.Text, known) {
+			out[w.Text] = true
+		}
+	}
+	return out
+}
+
 // wordIsKnown reports whether the dictionary word is mastered: it is known
 // when every phrase of the catalog that contains it is marked as learned.
 func (s *Session) wordIsKnown(word string, knownPhrases map[string]bool) bool {
 	seen := false
 	for phrase := range s.phraseTable {
-		words, _ := data.TokenizePhrase(phrase)
-		hit := false
-		for _, w := range words {
-			if w == word {
-				hit = true
-				break
-			}
-		}
-		if !hit {
+		if !phraseHasWord(phrase, word) {
 			continue
 		}
 		seen = true
@@ -194,6 +202,108 @@ func (s *Session) wordIsKnown(word string, knownPhrases map[string]bool) bool {
 		}
 	}
 	return seen
+}
+
+// recomputeKnownWords rebuilds the stored word list from the learned phrases:
+// every dictionary word whose phrases are all learned becomes known.
+func (s *Session) recomputeKnownWords(p *app.ProgressData) {
+	known := s.knownSet(s.phraseTable, p.KnownPhrases)
+	set := map[string]bool{}
+	for _, w := range data.PhraseDictionary() {
+		if s.wordIsKnown(w.Text, known) {
+			set[w.Text] = true
+		}
+	}
+	p.KnownWords = sortedKeyList(set)
+}
+
+// learnPhrase marks one phrase as learned and — the point of this flow — also
+// marks the words of that phrase as learned whenever no unknown phrase keeps
+// using them any more. The updated progress is persisted once.
+func (s *Session) learnPhrase(p *app.ProgressData, key string) {
+	known := s.knownSet(s.phraseTable, p.KnownPhrases)
+	known[key] = true
+	p.KnownPhrases = sortedKeyList(known)
+
+	marks := data.PhraseWords(key)
+	if len(marks) == 0 {
+		recompute := false
+		for _, w := range p.KnownWords {
+			if phraseHasWord(key, w) {
+				recompute = true
+				break
+			}
+		}
+		if recompute {
+			s.recomputeKnownWords(p)
+		}
+		return
+	}
+
+	hits := s.phrasesWithWords(marks)
+	// Only the stored marks count as "already known" here: the recomputation of
+	// knownWordSet would already treat this very phrase as learned.
+	stored := make(map[string]bool, len(p.KnownWords))
+	for _, w := range p.KnownWords {
+		stored[w] = true
+	}
+	newly := make([]string, 0, len(marks))
+	for _, w := range marks {
+		if stored[w] {
+			continue
+		}
+		all := true
+		for _, ph := range hits[w] {
+			if !known[ph] {
+				all = false
+				break
+			}
+		}
+		if all {
+			newly = append(newly, w)
+		}
+	}
+	if len(newly) == 0 {
+		return
+	}
+	set := map[string]bool{}
+	for _, w := range p.KnownWords {
+		set[w] = true
+	}
+	for _, w := range newly {
+		set[w] = true
+	}
+	p.KnownWords = sortedKeyList(set)
+}
+
+// phrasesWithWords maps each of the given words to the catalog phrases whose
+// tokenization produces it. It scans the phrase table once for all words.
+func (s *Session) phrasesWithWords(words []string) map[string][]string {
+	want := make(map[string]bool, len(words))
+	for _, w := range words {
+		want[w] = true
+	}
+	out := make(map[string][]string, len(words))
+	for phrase := range s.phraseTable {
+		seen := map[string]bool{}
+		for _, w := range data.PhraseWords(phrase) {
+			if want[w] && !seen[w] {
+				seen[w] = true
+				out[w] = append(out[w], phrase)
+			}
+		}
+	}
+	return out
+}
+
+// phraseHasWord reports whether the tokenizer of the phrase produces the word.
+func phraseHasWord(phrase, word string) bool {
+	for _, w := range data.PhraseWords(phrase) {
+		if w == word {
+			return true
+		}
+	}
+	return false
 }
 
 // wordCountLabel is the dictionary counter, with the Russian plural of «слово».
@@ -330,11 +440,11 @@ func (s *Session) handlePhraseChoice(key, choice string) bool {
 		return s.sendState(s.menuState())
 	case "know", "unknown":
 		p := s.app.LoadProgress()
-		known := s.knownSet(s.phraseTable, p.KnownPhrases)
 		retry := map[string]bool{}
 		if choice == "know" {
-			known[key] = true
-			p.KnownPhrases = sortedKeyList(known)
+			// Marking a phrase learned also marks its words learned once the
+			// last phrase using them is covered (see learnPhrase).
+			s.learnPhrase(&p, key)
 			if err := s.app.SaveProgress(p); err != nil {
 				log.Printf("web: save progress: %v", err)
 			}

@@ -154,6 +154,23 @@ func TokenizePhrase(phrase string) (words []string, uncovered string) {
 	return words, ""
 }
 
+// PhraseWords returns the distinct dictionary words of one phrase, in the
+// order the longest-match tokenizer produces them. A phrase that is not fully
+// covered by the lexicon still yields the words found before the gap.
+func PhraseWords(phrase string) []string {
+	words, _ := TokenizePhrase(phrase)
+	seen := make(map[string]bool, len(words))
+	out := make([]string, 0, len(words))
+	for _, w := range words {
+		if seen[w] {
+			continue
+		}
+		seen[w] = true
+		out = append(out, w)
+	}
+	return out
+}
+
 // PhraseDictionary returns every unique word that occurs in the phrase
 // tables, sorted. A word is included only when tokenization of some phrase
 // actually produces it.
