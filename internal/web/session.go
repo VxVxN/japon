@@ -343,6 +343,7 @@ func (s *Session) resumeScreen(dest string) bool {
 		s.hub.forget(s.tab)
 	}
 	if r := s.restoreView(dest); r != nil {
+		s.lastDest = dest
 		s.sendState(r)
 		return true
 	}
@@ -447,8 +448,24 @@ func (s *Session) DeliverAction(m wsMessage) bool {
 	// before any other action. Resume that screen instead of the main menu.
 	if m.Type == "restore" {
 		s.restore = strings.TrimSpace(m.Restore)
-		s.resumeScreen(s.restore)
-		return true
+		// The frame may also read as a plain select (the client puts the
+		// persisted destination in both fields); prefer the explicit one.
+		dest := s.restore
+		if v := strings.TrimSpace(m.Value); v != "" {
+			dest = v
+		}
+		if dest == app.DestMainMenu || dest == app.DestRestore {
+			dest = s.restore
+		}
+		// A restore for a brand-new connection counts as navigation too, so
+		// later frames (and the resume cache) stay aligned with this screen.
+		s.lastDest = dest
+		if s.resumeScreen(dest) {
+			return true
+		}
+		// Nothing to resume (unknown or interactive destination): never leave
+		// the reloading tab hanging on a blank screen — show the main menu.
+		return s.sendState(s.menuState())
 	}
 	a, ok := decodeAction(m)
 	if !ok {
@@ -483,7 +500,11 @@ func (s *Session) sendState(st *State) bool {
 	if st.Resumed {
 		st.Resumed = false
 	}
-	if s.hub != nil && resumableView(st.View) {
+	// Only navigation screens update the resume cache. A menu pushed without a
+	// preceding select (e.g. Serve's handshake timeout) must not wipe the tab's
+	// remembered screen; interactive states leave lastDest untouched so the
+	// cache keeps pointing at the section screen behind them.
+	if s.hub != nil && s.lastDest != "" && resumableView(st.View) {
 		s.hub.remember(s.tab, s.lastDest, st)
 	}
 	return s.c.send(wsMessage{Type: "state", State: st}) == nil

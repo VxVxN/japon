@@ -21,6 +21,29 @@
   var sessionEnded = false;
   var lastState = null; // last state pushed by the server, reused for local re-render
 
+  // ---------- tab identity & reload restore ----------
+  // sessionStorage survives a page reload but not a new tab, so it gives every
+  // browser tab a stable id. The server keys its "last screen" cache by this
+  // id, and the destination of the current screen is persisted next to it: on
+  // reconnect the client sends a "restore" handshake so the tab comes back to
+  // the screen it was on instead of dropping to the main menu.
+  var TAB_KEY = "japan.tab";
+  var DEST_KEY = "japan.dest";
+  var tabId = (function () {
+    try {
+      var t = sessionStorage.getItem(TAB_KEY);
+      if (!t) { t = Date.now() + "-" + Math.random().toString(36).slice(2); sessionStorage.setItem(TAB_KEY, t); }
+      return t;
+    } catch (e) { return ""; }
+  })();
+
+  function persistDest(dest) {
+    try { sessionStorage.setItem(DEST_KEY, dest || ""); } catch (e) {}
+  }
+  function readDest() {
+    try { return sessionStorage.getItem(DEST_KEY) || ""; } catch (e) { return ""; }
+  }
+
   // ---------- helpers ----------
 
   function el(tag, cls, text) {
@@ -120,7 +143,20 @@
     var msg = { type: "action", action: action };
     if (value !== undefined && value !== null) msg.value = String(value);
     if (raw !== undefined) msg.raw = raw;
+    // Remember where the user is so a page reload can resume this screen.
+    if (action === "select" && value !== undefined && value !== null) persistDest(String(value));
     ws.send(JSON.stringify(msg));
+  }
+
+  // Reconnect handshake: after a page reload ask the server to put this tab
+  // back on the screen it was showing instead of the main menu. The frame
+  // doubles as a plain select — the server accepts both readings — so even a
+  // client whose first message arrives after Serve's handshake deadline still
+  // lands on the right screen.
+  function sendRestore() {
+    if (!ws || ws.readyState !== WebSocket.OPEN || sessionEnded) return;
+    var dest = readDest();
+    ws.send(JSON.stringify({ type: "restore", restore: dest, value: dest }));
   }
 
   // ---------- rendering ----------
@@ -848,11 +884,14 @@
 
   function connect() {
     var proto = location.protocol === "https:" ? "wss:" : "ws:";
-    ws = new WebSocket(proto + "//" + location.host + "/ws");
+    // The tab id rides along as a query parameter so the server can key its
+    // last-screen cache to this exact browser tab (survives reloads).
+    ws = new WebSocket(proto + "//" + location.host + "/ws?tab=" + encodeURIComponent(tabId));
 
     ws.onopen = function () {
       setChip("chip-ok", "подключено");
       reconnectDelay = 1000;
+      sendRestore();
     };
 
     ws.onmessage = function (ev) {
