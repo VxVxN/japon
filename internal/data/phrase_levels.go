@@ -23,20 +23,25 @@ type PhraseLevel struct {
 // being one kana lesson.
 const phraseLevelSize = 5
 
-// PhraseLevels builds the ordered level schedule of the phrase catalog. The
-// phrases are grouped by their topic first — every lesson stays inside one
-// category, so a mixed lesson like «bread + good evening» never appears:
+// PhraseLevels builds the ordered level schedule of the phrase catalog. Study
+// lessons alternate between the topics instead of finishing one topic before
+// starting the next: the course opens with greetings, continues with food,
+// then clothing, then the rest, and comes back to greetings for the next
+// lesson — so consecutive lessons never repeat a topic while one still has
+// fresh phrases:
 //
-//	Приветствия: 1 = phrases 1..5, 2 = phrases 6..10, 3 = test(1+2), ...
-//	Еда:         next lessons, ...
-//	...
+//	1 = Приветствия 1..5, 2 = Еда 1..5, 3 = Одежда 1..5, 4 = Разное 1..5,
+//	тест(1+2), 5 = Приветствия 6..10, 6 = Еда 6..10, ...
 //
-// Inside each topic the phrases come in sorted order. Every pair of study
-// lessons is closed by a test over just those two, and once a topic has more
-// than one pair its last lesson is additionally followed by a consolidation
+// Inside each topic the phrases come in sorted order, so every lesson stays
+// inside a single category — a mixed lesson like «bread + good evening» never
+// appears. Tests follow the same rhythm as the lessons: after every pair of
+// study lessons there is a test over exactly those two (the pair may span two
+// topics, since that is what the learner has just seen); once a topic has more
+// than one pair, its last lesson is additionally followed by a consolidation
 // test over the whole topic. A leftover single lesson at the end of a topic
 // gets its own test, and the schedule always ends with one closing test over
-// the entire catalog. Topics are walked in display order (see
+// the entire catalog. Topics are taken in display order (see
 // phraseCategoryOrder), which keeps the schedule stable across runs.
 func PhraseLevels() []*PhraseLevel {
 	return phraseLevelsFor(AllPhrases())
@@ -44,7 +49,8 @@ func PhraseLevels() []*PhraseLevel {
 
 // phraseLevelsFor builds the schedule over an arbitrary phrase table; the web
 // layer uses the merged catalog, tests can feed smaller tables. Keys are
-// bucketed by their topic and consumed slice by slice within every bucket.
+// bucketed by their topic; the buckets are then dealt out in turn so the
+// topics alternate from lesson to lesson.
 func phraseLevelsFor(table map[string]string) []*PhraseLevel {
 	// Bucket the keys by topic, walking the sorted key list so both the
 	// phrases inside a topic and the topic sequence stay deterministic.
@@ -79,16 +85,6 @@ func phraseLevelsFor(table map[string]string) []*PhraseLevel {
 	keys := make([]string, 0, len(all))
 	for _, c := range cats {
 		keys = append(keys, byCat[c]...)
-	}
-	// catEnd[i] is the index one past the last key of topic i, keysStart[i]
-	// the index of its first key.
-	catEnd := make([]int, 0, len(cats))
-	keysStart := make([]int, 0, len(cats))
-	pos := 0
-	for _, c := range cats {
-		keysStart = append(keysStart, pos)
-		pos += len(byCat[c])
-		catEnd = append(catEnd, pos)
 	}
 
 	var levels []*PhraseLevel
@@ -137,49 +133,75 @@ func phraseLevelsFor(table map[string]string) []*PhraseLevel {
 		return out
 	}
 
-	// Every topic is scheduled on its own, so a test never mixes topics and —
-	// crucially — a short topic (a handful of phrases, or even a single
-	// leftover one) still becomes a lesson of its own instead of being merged
-	// into the neighbouring topic's slice. Walking one flat key list across
-	// topic borders used to collapse such tails, leaving the picker with far
-	// fewer lessons than the catalog has topics and phrases.
-	for _, c := range cats {
-		group := byCat[c]
-		n := len(group)
-		if n == 0 {
-			continue
+	// Lessons are dealt out topic by topic in turn: the first lesson takes the
+	// head of the greeting queue, the next one the head of the food queue, and
+	// so on, cycling back to greetings afterwards. So the topics alternate from
+	// one lesson to the next instead of being studied one after another, while
+	// every individual lesson still stays inside a single topic. Crucially, a
+	// short topic (a handful of phrases, or even a single leftover one) still
+	// becomes a lesson of its own instead of being merged into the neighbouring
+	// topic's slice: each queue is sliced on its own, only their heads are
+	// interleaved.
+	pos := make(map[string]int, len(cats)) // how much of a topic's queue is dealt
+	pending := func() bool {
+		for _, c := range cats {
+			if pos[c] < len(byCat[c]) {
+				return true
+			}
 		}
-		i := 0
-		for i < n {
-			end := i + phraseLevelSize
-			if end > n {
-				end = n
+		return false
+	}
+	// take hands out the next phraseLevelSize phrases of the topic ci (or the
+	// remainder of its queue), advancing that topic's cursor.
+	take := func(ci int) []string {
+		group := byCat[cats[ci]]
+		i := pos[cats[ci]]
+		end := i + phraseLevelSize
+		if end > len(group) {
+			end = len(group)
+		}
+		pos[cats[ci]] = end
+		return group[i:end]
+	}
+	// finished reports whether a topic has no phrases left to introduce; the
+	// consolidation test of a topic waits until its very last lesson ran.
+	finished := func(c string) bool { return pos[c] >= len(byCat[c]) }
+
+	var pair []string  // the study lessons waiting for their shared test
+	var pairCats []int // the topics those lessons came from
+	// closePair writes the test over the lessons collected so far and, once a
+	// topic that spans more than one pair of lessons is fully dealt, adds the
+	// consolidation test over all of its phrases (the pair-test already covers
+	// a two-lesson topic). Only the topic of the most recent lesson can have
+	// just run out.
+	closePair := func() {
+		add(pair, nil, true)
+		last := cats[pairCats[len(pairCats)-1]]
+		if finished(last) && len(byCat[last]) > 2*phraseLevelSize {
+			add(byCat[last], nil, true)
+		}
+		pair, pairCats = nil, nil
+	}
+	for pending() {
+		for ci, c := range cats {
+			if finished(c) {
+				continue
 			}
-			first := group[i:end]
-			add(first, categoriesOf(first), false)
-			pairStart := i // first lesson of the pair currently being built
-			i = end
-			if i >= n {
-				// A leftover single lesson at the end of the topic still
-				// deserves its test.
-				add(first, nil, true)
-				break
+			lesson := take(ci)
+			add(lesson, categoriesOf(lesson), false)
+			pair = append(pair, lesson...)
+			pairCats = append(pairCats, ci)
+			if len(pairCats) == 2 {
+				closePair()
 			}
-			end = i + phraseLevelSize
-			if end > n {
-				end = n
-			}
-			second := group[i:end]
-			add(second, categoriesOf(second), false)
-			lastOfTopic := end == n
-			i = end
-			add(append(append([]string{}, first...), second...), nil, true)
-			if lastOfTopic && pairStart != 0 {
-				// Consolidation over the whole topic once it spans more than
-				// one pair of lessons (the pair-test above already covers a
-				// two-lesson topic).
-				add(group[:i], nil, true)
-			}
+		}
+		// A lesson left without a partner — either because the course ends on
+		// an odd count, or because it is the only topic with fresh phrases
+		// while the others are learned already — still deserves its test. It
+		// is deliberately not merged into a neighbouring topic's slice: every
+		// lesson stays inside one category.
+		if len(pairCats) == 1 && (finished(cats[pairCats[0]]) || !pending()) {
+			closePair()
 		}
 	}
 	// Closing test over every phrase of the catalog.
