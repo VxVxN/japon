@@ -58,18 +58,21 @@ func phraseLevelsFor(table map[string]string) []*PhraseLevel {
 		c := phraseCategory(k)
 		byCat[c] = append(byCat[c], k)
 	}
+	known := make(map[string]bool, len(phraseCategoryOrder))
 	var cats []string
 	for _, c := range phraseCategoryOrder {
+		known[c] = true
 		if len(byCat[c]) > 0 {
 			cats = append(cats, c)
-			delete(byCat, c)
 		}
 	}
 	// Topics unknown to the catalog (possible for tables fed by tests) keep
 	// their place at the end, alphabetically.
-	extra := make([]string, 0, len(byCat))
+	var extra []string
 	for c := range byCat {
-		extra = append(extra, c)
+		if !known[c] {
+			extra = append(extra, c)
+		}
 	}
 	sort.Strings(extra)
 	cats = append(cats, extra...)
