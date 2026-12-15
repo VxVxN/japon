@@ -410,9 +410,18 @@
 
     var card = study.cards && study.cards[study.index];
     if (card) {
-      var hero = el("div", "kana-hero study-hero");
-      hero.appendChild(el("div", "kana", card.symbol));
-      wrap.appendChild(hero);
+      // Phrase levels reuse the study deck, but a whole phrase never fits the
+      // giant single-glyph hero (up to 120px). Render phrases as .phrase-card
+      // so they wrap inside the tile; single kana keep the big hero. The
+      // section name arrives from the server ("phrases" vs a script name).
+      var isPhraseItem = study.section === "phrases";
+      if (isPhraseItem) {
+        wrap.appendChild(el("div", "phrase-card study-phrase", card.symbol));
+      } else {
+        var hero = el("div", "kana-hero study-hero");
+        hero.appendChild(el("div", "kana", card.symbol));
+        wrap.appendChild(hero);
+      }
 
       var readRow = el("div", "study-read");
       readRow.appendChild(el("span", "sr-reading", card.reading));
