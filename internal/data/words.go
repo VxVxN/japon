@@ -108,9 +108,12 @@ func TokenizeWords(phrase string) []string {
 // dictionary stays exactly the unique words of the phrases.
 var phraseVocab = []DictWord{
 	// くて is not a standalone word: it is the conjunctive form of an い-
-	// adjective (おおきい → おおきくて). The lexicon stores it under its bare
-	// stem, so only AdjectiveStems below can produce it; see TokenizePhrase.
-	{Text: "く", Translation: "「и» между прилагательными (форма на くて)"},
+	// adjective (おおきい → おおきくて). The lexicon keeps no entry for it,
+	// not even the bare stem く: a one-rune token would let the longest-
+	// match tokenizer spend the く and the て of an adjective's くて form on
+	// unrelated dictionary words (く «туфли», て …) and silently break the
+	// segmentation behind it. Only AdjectiveStems below can produce cute,
+	// as one whole token; see vocabLongestFirst and TokenizePhrase.
 	{Text: "はじめまして", Translation: "Приятно познакомиться."},
 	{Text: "こんにちは", Translation: "Привет."},
 	{Text: "こんばんは", Translation: "Добрый вечер."},
@@ -201,24 +204,30 @@ var phraseVocab = []DictWord{
 
 // AdjectiveStems are the い-adjectives of the phrase tables whose くて form
 // (おおきい → おおきくて «большой и …») occurs in a catalog phrase. くて is not
-// a word on its own — it is an inflected form — so the lexicon keeps only the
-// bare stem く under it, and TokenizePhrase expands every entry listed here
-// into that stem. The dictionary therefore shows one learnable piece («the
-// linking form of an adjective») instead of a fake per-adjective entry.
+// a word on its own — it is an inflected form — so it never enters the lexicon
+// through phraseVocab; vocabLongestFirst expands every entry listed here into
+// its full くて token instead. The dictionary therefore shows one learnable
+// piece («the linking form of an adjective», see cuteGloss) rather than a
+// fake per-adjective entry, and the segmentation cannot break on it.
 var AdjectiveStems = []string{"おおきい"}
+
+// cuteGloss is the dictionary explanation attached to every cute form the
+// tokenizer produces from AdjectiveStems. It is stored on the generated
+// lexicon entries so PhraseDictionary finds it without a per-adjective key.
+const cuteGloss = "«и» между прилагательными: форма связки и-прилагательного (おおきい → おおきくて)"
 
 // vocabLongestFirst returns the lexicon ordered so a longer word wins over a
 // word that is its prefix (かばん before か). AdjectiveStems are expanded into
-// their bare く stem (see the note on phraseVocab) so the tokenizer can spend
-// an adjective's くて form on dictionary words.
+// their whole くて form (see the note above): the token must consume both runes
+// at once, because leaving the て uncovered would strand everything after it.
 func vocabLongestFirst() []DictWord {
 	out := append([]DictWord(nil), phraseVocab...)
 	for _, adj := range AdjectiveStems {
-		stem := strings.TrimSuffix(adj, "い") + "く"
-		if hasText(out, stem) {
+		cute := strings.TrimSuffix(adj, "い") + "くて"
+		if hasText(out, cute) {
 			continue
 		}
-		out = append(out, DictWord{Text: stem})
+		out = append(out, DictWord{Text: cute, Translation: cuteGloss})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		li, lj := utf8.RuneCountInString(out[i].Text), utf8.RuneCountInString(out[j].Text)
