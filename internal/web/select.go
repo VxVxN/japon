@@ -43,6 +43,10 @@ func (s *Session) handleSelect(dest string) bool {
 		return s.ifPhrases(strings.TrimPrefix(dest, dictPrefix), s.showPhraseDict)
 	case strings.HasPrefix(dest, dialogPrefix):
 		return s.ifPhrases(strings.TrimPrefix(dest, dialogPrefix), s.showDialogues)
+	case strings.HasPrefix(dest, grammarPrefix):
+		return s.ifPhrases(strings.TrimPrefix(dest, grammarPrefix), s.showGrammar)
+	case strings.HasPrefix(dest, grammarReadPrefix):
+		return s.markGrammarRead(strings.TrimPrefix(dest, grammarReadPrefix))
 	case strings.HasPrefix(dest, dialogueKnowPrefix):
 		return s.toggleDialogueKnown(strings.TrimPrefix(dest, dialogueKnowPrefix))
 	case strings.HasPrefix(dest, tablePrefix):

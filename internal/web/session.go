@@ -357,7 +357,7 @@ func (s *Session) resumeScreen(dest string) bool {
 // behind it.
 func resumableView(view string) bool {
 	switch view {
-	case ViewMenu, ViewLevels, ViewTable, ViewPhraseList, ViewDialogues, ViewDict:
+	case ViewMenu, ViewLevels, ViewTable, ViewPhraseList, ViewDialogues, ViewDict, ViewGrammar:
 		return true
 	}
 	return false
@@ -411,6 +411,8 @@ func (s *Session) restoreView(dest string) *State {
 		return s.dialoguesState()
 	case dest == dictPrefix+"phrases":
 		return s.dictState()
+	case dest == grammarPrefix+"phrases":
+		return s.grammarState("")
 	}
 	return nil
 }
@@ -530,7 +532,20 @@ func (s *Session) progressInfo() *ProgressInfo {
 		PhrasesTotal:   len(s.phraseTable),
 		DialoguesKnown: count(p.KnownDialogues, dialogueTitleTable()),
 		DialoguesTotal: len(data.Dialogues()),
+		GrammarRead:    count(p.ReadTopics, grammarTopicTable()),
+		GrammarTotal:   len(data.GrammarTopics()),
 	}
+}
+
+// grammarTopicTable is the set of grammar topic ids, used to count read topics
+// and to ignore stored ids that no longer exist in the data.
+func grammarTopicTable() map[string]string {
+	src := data.GrammarTopics()
+	out := make(map[string]string, len(src))
+	for _, t := range src {
+		out[t.ID] = t.ID
+	}
+	return out
 }
 
 func (s *Session) menuState() *State {
@@ -577,6 +592,8 @@ const (
 	dictPrefix         = "dict:"          // unique words gathered from the phrases
 	dialogPrefix       = "dialogues:"     // scenes composed from the phrase catalog
 	dialogueKnowPrefix = "dialogue-know:" // toggle one dialogue's learned mark
+	grammarPrefix      = "grammar:"       // theory topics of the phrase section
+	grammarReadPrefix  = "grammar-read:"  // open one grammar topic (marks it read)
 	phraseSection      = "section:phrases"
 )
 

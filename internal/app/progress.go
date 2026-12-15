@@ -22,6 +22,10 @@ type ProgressData struct {
 	KnownWords []string `json:"known_words,omitempty"`
 	// KnownDialogues lists titles the user marked as learned.
 	KnownDialogues []string `json:"known_dialogues,omitempty"`
+	// ReadTopics lists the ids of the grammar topics the user opened at least
+	// once (see web/grammar.go). Grammar is reference material rather than a
+	// drilled skill, so progress here means "was read", not "was answered".
+	ReadTopics []string `json:"read_topics,omitempty"`
 	// CompletedLevelsHiragana and CompletedLevelsKatakana are exercise levels
 	// the user has finished. A study level is also implied by its known kana;
 	// the explicit list is what marks a review test as passed.
@@ -99,6 +103,8 @@ func (p *ProgressData) Clear(area string) {
 		p.CompletedLevelsPhrases = nil
 	case "dialogues":
 		p.KnownDialogues = nil
+	case "grammar":
+		p.ReadTopics = nil
 	}
 }
 
