@@ -25,6 +25,36 @@ var WordNotes = map[string]string{
 // noteFor returns the explanation of a word, or "" when it has none.
 func noteFor(text string) string { return WordNotes[text] }
 
+// PhraseNotes returns the explanations of the dictionary words that occur in
+// the phrase: the tokenizer segments the phrase, and every segmented word
+// that has an entry in WordNotes contributes its note. Notes come out in the
+// order the words appear in the phrase, duplicates removed. Phrases whose
+// tokenization breaks on an unknown stretch still yield the notes of the
+// words found before the gap.
+func PhraseNotes(phrase string) []string {
+	var out []string
+	seen := map[string]struct{}{}
+	for _, w := range TokenizeWords(phrase) {
+		n := noteFor(w)
+		if n == "" {
+			continue
+		}
+		if _, ok := seen[n]; ok {
+			continue
+		}
+		seen[n] = struct{}{}
+		out = append(out, n)
+	}
+	return out
+}
+
+// TokenizeWords is the plain (non-deduplicated) segmentation of a phrase into
+// dictionary words; uncovered leftovers are dropped.
+func TokenizeWords(phrase string) []string {
+	words, _ := TokenizePhrase(phrase)
+	return words
+}
+
 // phraseVocab is the segmentation lexicon of the phrase tables. Longest-match
 // tokenization must consume every phrase using only these entries, so the
 // dictionary stays exactly the unique words of the phrases.

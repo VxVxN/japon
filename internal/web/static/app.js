@@ -553,6 +553,7 @@
         // Translation revealed — offer to hear the original phrase again.
         tr.appendChild(speakBtn(quiz.prompt));
       }
+      appendPhraseNotes(tr, quiz.notes);
       exercise.appendChild(tr);
     }
 
@@ -630,6 +631,14 @@
     return b;
   }
 
+  // appendPhraseNotes draws the usage explanations of the dictionary words
+  // contained in a phrase, right under its revealed translation.
+  function appendPhraseNotes(box, notes) {
+    (notes || []).forEach(function (note) {
+      box.appendChild(el("div", "phrase-note", note));
+    });
+  }
+
   // renderPhraseList draws every phrase. A click reveals the translation and
   // speaks the Japanese text; another click on an open row speaks it again.
   function renderPhraseList(root, state) {
@@ -656,6 +665,7 @@
             var tr = el("div", "pr-tr");
             tr.appendChild(el("b", null, "Перевод: "));
             tr.appendChild(document.createTextNode(item.translation || ""));
+            appendPhraseNotes(tr, item.notes);
             row.appendChild(tr);
           }
           if (!speakJapanese(item.text)) showSpeakHint(row);
@@ -712,6 +722,7 @@
             var tr = el("div", "pr-tr");
             tr.appendChild(el("b", null, "Перевод: "));
             tr.appendChild(document.createTextNode(line.translation || ""));
+            appendPhraseNotes(tr, line.notes);
             row.appendChild(tr);
           }
           if (!speakJapanese(line.text)) showSpeakHint(row);

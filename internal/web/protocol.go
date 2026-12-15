@@ -112,10 +112,13 @@ type PhraseGroup struct {
 	Items []PhraseItem `json:"items"`
 }
 
-// PhraseItem is one Japanese phrase and its translation.
+// PhraseItem is one Japanese phrase and its translation. Notes carries the
+// usage explanations of the dictionary words this phrase contains (see
+// data.WordNotes), so opening a phrase reveals them together with the gloss.
 type PhraseItem struct {
-	Text        string `json:"text"`
-	Translation string `json:"translation"`
+	Text        string   `json:"text"`
+	Translation string   `json:"translation"`
+	Notes       []string `json:"notes,omitempty"`
 }
 
 // DialogueList is the phrase-section scenes. Each line is a catalog phrase;
@@ -131,11 +134,13 @@ type DialogueCard struct {
 	Known bool           `json:"known,omitempty"` // the user marked this dialogue learned
 }
 
-// DialogueTurn is one speaker's line.
+// DialogueTurn is one speaker's line; Notes holds the explanations of the
+// dictionary words used by the line.
 type DialogueTurn struct {
-	Speaker     string `json:"speaker"`
-	Text        string `json:"text"`
-	Translation string `json:"translation"`
+	Speaker     string   `json:"speaker"`
+	Text        string   `json:"text"`
+	Translation string   `json:"translation"`
+	Notes       []string `json:"notes,omitempty"`
 }
 
 // WordList is the dictionary of unique words gathered from the phrases.
@@ -187,6 +192,7 @@ type Quiz struct {
 	Kind        string         `json:"kind"` // "kana" | "phrase"
 	Prompt      string         `json:"prompt"`
 	Translation string         `json:"translation,omitempty"` // revealed on request / after answer
+	Notes       []string       `json:"notes,omitempty"`       // word explanations of a phrase prompt
 	Input       bool           `json:"input"`                 // show the answer form
 	Hint        string         `json:"hint,omitempty"`
 	Retry       bool           `json:"retry,omitempty"`   // previously wrong / unknown

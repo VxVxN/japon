@@ -33,8 +33,10 @@ func course(sc *scriptSpec) *levelCourseSpec {
 		title:      sc.title,
 		table:      sc.table,
 		knownField: sc.knownField,
-		order:      func(keys []string) []string { return data.OrderKana(mapFromSet(setOfKeys(keys)), sc.name == "katakana") },
-		kanaQuiz:   true,
+		order: func(keys []string) []string {
+			return data.OrderKana(mapFromSet(setOfKeys(keys)), sc.name == "katakana")
+		},
+		kanaQuiz: true,
 	}
 }
 
@@ -515,6 +517,7 @@ func (s *Session) handleLevelPhraseChoice(key, choice string) bool {
 			Kind:        "phrase",
 			Prompt:      key,
 			Translation: value,
+			Notes:       data.PhraseNotes(key),
 			Section:     c.name,
 			Input:       true,
 			Hint:        fmt.Sprintf("Уровень %d · осталось %d из %d", s.levelNo, left, len(s.levelAll)),

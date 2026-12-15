@@ -78,7 +78,7 @@ func phraseCatalog() *PhraseList {
 		sort.Strings(keys)
 		items := make([]PhraseItem, len(keys))
 		for i, k := range keys {
-			items[i] = PhraseItem{Text: k, Translation: src.table[k]}
+			items[i] = PhraseItem{Text: k, Translation: src.table[k], Notes: data.PhraseNotes(k)}
 		}
 		groups = append(groups, PhraseGroup{Label: src.label, Items: items})
 	}
@@ -103,7 +103,7 @@ func (s *Session) dialoguesState() *State {
 	for i, d := range src {
 		lines := make([]DialogueTurn, len(d.Lines))
 		for j, ln := range d.Lines {
-			lines[j] = DialogueTurn{Speaker: ln.Speaker, Text: ln.Text, Translation: catalog[ln.Text]}
+			lines[j] = DialogueTurn{Speaker: ln.Speaker, Text: ln.Text, Translation: catalog[ln.Text], Notes: data.PhraseNotes(ln.Text)}
 		}
 		cards[i] = DialogueCard{Title: d.Title, Lines: lines, Known: known[d.Title]}
 	}
@@ -318,8 +318,8 @@ var grammarWords = map[string]bool{
 	// Copula and its endings.
 	"です": true,
 	// Set phrases used as whole utterances.
-	"はい":       true,
-	"いいえ":     true,
+	"はい":    true,
+	"いいえ":   true,
 	"こんにちは": true,
 	"こんばんは": true,
 	"さようなら": true,
@@ -486,6 +486,7 @@ func (s *Session) handlePhraseChoice(key, choice string) bool {
 			Kind:        "phrase",
 			Prompt:      key,
 			Translation: value,
+			Notes:       data.PhraseNotes(key),
 			Section:     "phrases",
 			Input:       true,
 			Hint:        fmt.Sprintf("Уже выучено: %d из %d", knownIntersection(known, s.phraseTable), len(s.phraseTable)),
