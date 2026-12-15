@@ -637,6 +637,18 @@ body {
   word-break: break-word;
 }
 
+/* Intro deck of a phrase level: the whole phrase sits in one tile. It must
+   stay readable and wrap inside the card, so the font is clamped much
+   smaller than the single-glyph .kana-hero (up to 120px) used for kana. */
+.study-phrase {
+  text-align: center;
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 18px;
+  font-size: clamp(20px, 3.2vw, 28px);
+}
+
 /* The phrase trainer renders into .study-wrap as well; keep it shrinkable
    inside the screen so wide content wraps instead of overflowing. */
 .study-wrap, .quiz-wrap { min-width: 0; }
