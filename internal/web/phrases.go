@@ -181,7 +181,7 @@ func (s *Session) dictState() *State {
 		if kn {
 			knownCount++
 		}
-		items[i] = WordItem{Text: w.Text, Translation: w.Translation, Known: kn}
+		items[i] = WordItem{Text: w.Text, Translation: w.Translation, Note: w.Note, Known: kn}
 	}
 	subtitle := "Нажмите на слово, чтобы услышать его"
 	if knownCount > 0 {

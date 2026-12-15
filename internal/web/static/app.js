@@ -773,6 +773,9 @@
       }
       card.appendChild(top);
       card.appendChild(el("span", "dw-tr", word.translation || ""));
+      if (word.note) {
+        card.appendChild(el("span", "dw-note", word.note));
+      }
       card.addEventListener("click", function () {
         if (!speakJapanese(word.text)) showSpeakHint(card);
       });
