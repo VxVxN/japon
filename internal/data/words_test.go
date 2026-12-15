@@ -52,3 +52,21 @@ func stripPhraseBreaks(s string) string {
 	}
 	return b.String()
 }
+
+func TestPhraseNotesCarryWordNotes(t *testing.T) {
+	note := WordNotes["\u3044\u305f\u3060\u304d\u307e\u3059"]
+	if note == "" {
+		t.Fatal("the dictionary word itadakimasu must have a note")
+	}
+	for _, phrase := range []string{"\u3044\u305f\u3060\u304d\u307e\u3059", "\u3044\u305f\u3060\u304d\u307e\u3059\u3002"} {
+		found := false
+		for _, n := range PhraseNotes(phrase) {
+			if n == note {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("PhraseNotes(%q) = %v, want the note of the word", phrase, PhraseNotes(phrase))
+		}
+	}
+}
