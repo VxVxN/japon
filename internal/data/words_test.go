@@ -43,16 +43,6 @@ func TestPhraseDictionaryCoversEveryPhrase(t *testing.T) {
 	}
 }
 
-func stripPhraseBreaks(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if !isPhraseBreak(r) {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
 func TestPhraseNotesCarryWordNotes(t *testing.T) {
 	note := WordNotes["\u3044\u305f\u3060\u304d\u307e\u3059"]
 	if note == "" {
