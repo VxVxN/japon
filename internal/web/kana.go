@@ -245,9 +245,16 @@ func (s *Session) handleAnswer(value string) bool {
 		return true // stale answer: ignore
 	}
 
-	// Phrases flow: the answer carries the choice made for the phrase.
+	// Phrases flow: the answer carries the choice made for the phrase. While a
+	// phrase level runs the choice belongs to that level — dispatching purely by
+	// the prompt prefix handed it to the free trainer, whose next card comes from
+	// the whole catalog and silently pulled the user out of the lesson.
 	if strings.HasPrefix(s.prompt, phrasePromptPrefix) {
-		return s.handlePhraseChoice(strings.TrimPrefix(s.prompt, phrasePromptPrefix), value)
+		key := strings.TrimPrefix(s.prompt, phrasePromptPrefix)
+		if s.activeCourse() != nil && !s.activeCourse().kanaQuiz {
+			return s.handleLevelPhraseChoice(key, value)
+		}
+		return s.handlePhraseChoice(key, value)
 	}
 
 	// Kana quiz: determine which script the pending prompt belongs to.
