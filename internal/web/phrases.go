@@ -18,7 +18,13 @@ const phrasePromptPrefix = "phrase:"
 // words.
 func (s *Session) showPhraseSection() bool {
 	s.stopQuiz()
-	return s.sendState(&State{
+	return s.sendState(s.phraseSectionState())
+}
+
+// phraseSectionState builds the phrase hub view model without sending it, so a
+// reloading tab can resume this screen (restoreView).
+func (s *Session) phraseSectionState() *State {
+	return &State{
 		View:     ViewMenu,
 		Title:    "Учим фразы",
 		Subtitle: "Уроки по каталогу, тренажёр, список, диалоги или словарь слов из фраз",
@@ -30,20 +36,26 @@ func (s *Session) showPhraseSection() bool {
 			{ID: dialogPrefix + "phrases", Label: "Диалоги", Hint: dialogueCountLabel(len(data.Dialogues())), Icon: "chat"},
 			{ID: dictPrefix + "phrases", Label: "Словарь", Hint: wordCountLabel(len(data.PhraseDictionary())), Icon: "dict"},
 		},
-	})
+	}
 }
 
 // showPhraseList renders every phrase. Opening a row is handled in the
 // browser: it reveals the translation and speaks the Japanese text.
 func (s *Session) showPhraseList() bool {
 	s.stopQuiz()
-	return s.sendState(&State{
+	return s.sendState(s.phraseListState())
+}
+
+// phraseListState builds the phrase catalog view model without sending it, so
+// a reloading tab can resume this screen (restoreView).
+func (s *Session) phraseListState() *State {
+	return &State{
 		View:       ViewPhraseList,
 		Title:      "Список фраз",
 		Subtitle:   "Нажмите на фразу, чтобы увидеть перевод и услышать её",
 		Back:       phraseSection,
 		PhraseList: phraseCatalog(),
-	})
+	}
 }
 
 // phraseCatalog groups the phrase tables in a stable order for the list.
@@ -78,6 +90,12 @@ func phraseCatalog() *PhraseList {
 // speaks the Japanese text.
 func (s *Session) showDialogues() bool {
 	s.stopQuiz()
+	return s.sendState(s.dialoguesState())
+}
+
+// dialoguesState builds the dialogue screen view model without sending it, so
+// a reloading tab can resume this screen (restoreView).
+func (s *Session) dialoguesState() *State {
 	catalog := data.AllPhrases()
 	known := s.knownSet(dialogueTitleTable(), s.app.LoadProgress().KnownDialogues)
 	src := data.Dialogues()
@@ -89,13 +107,13 @@ func (s *Session) showDialogues() bool {
 		}
 		cards[i] = DialogueCard{Title: d.Title, Lines: lines, Known: known[d.Title]}
 	}
-	return s.sendState(&State{
+	return &State{
 		View:      ViewDialogues,
 		Title:     "Диалоги",
 		Subtitle:  "Разверните диалог и отметьте, если он выучен",
 		Back:      phraseSection,
 		Dialogues: &DialogueList{Dialogues: cards},
-	})
+	}
 }
 
 // toggleDialogueKnown flips the learned mark of one catalog dialogue and
@@ -137,6 +155,12 @@ func dialogueTitleTable() map[string]string {
 // those words are listed first (green cards), the rest follow.
 func (s *Session) showPhraseDict() bool {
 	s.stopQuiz()
+	return s.sendState(s.dictState())
+}
+
+// dictState builds the dictionary view model without sending it, so a
+// reloading tab can resume this screen (restoreView).
+func (s *Session) dictState() *State {
 	words := data.PhraseDictionary()
 	p := s.app.LoadProgress()
 	knownWord := s.knownWordSet(p)
@@ -163,13 +187,13 @@ func (s *Session) showPhraseDict() bool {
 	if knownCount > 0 {
 		subtitle = fmt.Sprintf("Выученные (%d) — в начале списка. Нажмите на слово, чтобы услышать его", knownCount)
 	}
-	return s.sendState(&State{
+	return &State{
 		View:     ViewDict,
 		Title:    "Словарь",
 		Subtitle: subtitle,
 		Back:     phraseSection,
 		Dict:     &WordList{Words: items, Total: len(items)},
-	})
+	}
 }
 
 // knownWordSet is the set of learned dictionary words of a progress snapshot.

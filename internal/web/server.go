@@ -3,6 +3,7 @@ package web
 import (
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -132,6 +133,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn := newWSConn(c)
 
+	// The client keeps a per-tab id in sessionStorage and sends it as the
+	// "tab" query parameter, so after a page reload the hub can restore the
+	// screen this very tab was on instead of showing the main menu.
+	tab := strings.TrimSpace(r.URL.Query().Get("tab"))
+
 	// Keep the connection alive while the session runs; the standard
 	// deadline/pong machinery detects dead browsers.
 	c.SetReadLimit(4096)
@@ -140,7 +146,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return c.SetReadDeadline(time.Now().Add(pongWait))
 	})
 
-	session := NewSession(conn, s.hub)
+	session := NewSession(conn, s.hub, tab)
 	go session.Serve()
 
 	// Pump UI actions from the browser into the session until the socket
@@ -150,7 +156,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			break
 		}
-		if m.Type == "action" {
+		if m.Type == "action" || m.Type == "restore" {
 			if !session.DeliverAction(m) {
 				break
 			}

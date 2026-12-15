@@ -7,7 +7,25 @@ import (
 )
 
 func (s *Session) handleSelect(dest string) bool {
+	// Remember where the user navigated so a page reload can resume this
+	// screen (the client persists it; see app.js / restoreState).
+	s.lastDest = dest
 	switch {
+	case dest == app.DestRestore:
+		// The page reloaded and asks to go back to the screen it was on. Prefer
+		// the destination carried in this frame (the client persists it and puts
+		// it both in "restore" and in the value); fall back to what an earlier
+		// "restore" action of this connection delivered (see DeliverAction).
+		want := strings.TrimSpace(s.restore)
+		if v := strings.TrimSpace(dest); v != app.DestRestore {
+			// The frame itself may carry the persisted destination: the client
+			// sends it both as the "restore" handshake and as this value.
+			want = v
+		}
+		if s.resumeScreen(want) {
+			return true
+		}
+		return s.sendState(s.menuState())
 	case strings.HasPrefix(dest, levelsPrefix):
 		// The level map exists for the kana scripts and for the phrase course;
 		// withScript only knows the scripts, so phrases are routed separately.
@@ -122,11 +140,17 @@ func (s *Session) closeWithGoodbye() bool {
 // course, or the trainer that asks every symbol.
 func (s *Session) showSection(sc *scriptSpec) bool {
 	s.stopQuiz()
+	return s.sendState(s.sectionState(sc))
+}
+
+// sectionState builds the kana hub view model without sending it, so a
+// reloading tab can resume this screen (restoreView).
+func (s *Session) sectionState(sc *scriptSpec) *State {
 	title := "Учим хирагану"
 	if sc.name == "katakana" {
 		title = "Учим катакану"
 	}
-	return s.sendState(&State{
+	return &State{
 		View:     ViewMenu,
 		Title:    title,
 		Subtitle: "Таблица со звуками, уроки по рядам или тренажёр по всем символам",
@@ -136,5 +160,5 @@ func (s *Session) showSection(sc *scriptSpec) bool {
 			{ID: levelsPrefix + sc.name, Label: "Уроки", Hint: "Уровни по рядам гоудзюон", Icon: "pencil"},
 			{ID: drillPrefix + sc.name, Label: "Тренажёр", Hint: "Все символы вперемешку", Icon: "play"},
 		},
-	})
+	}
 }

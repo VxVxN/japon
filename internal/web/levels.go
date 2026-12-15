@@ -120,6 +120,12 @@ func (s *Session) showLevels(sc *scriptSpec) bool {
 // card per level with its progress, new-item count and lock state.
 func (s *Session) showCourseLevels(c *levelCourseSpec) bool {
 	s.stopQuiz()
+	return s.sendState(s.courseLevelsState(c))
+}
+
+// courseLevelsState builds the level picker view model without sending it, so
+// a reloading tab can resume this screen (restoreView).
+func (s *Session) courseLevelsState(c *levelCourseSpec) *State {
 	p := s.app.LoadProgress()
 	known := s.knownSet(c.table, *c.knownField(&p))
 	levels := s.courseLevels(c)
@@ -173,13 +179,13 @@ func (s *Session) showCourseLevels(c *levelCourseSpec) bool {
 	if !c.kanaQuiz {
 		subtitle = "Сначала просмотрите фразы уровня, затем отметьте, можете ли перевести"
 	}
-	return s.sendState(&State{
+	return &State{
 		View:     ViewLevels,
 		Title:    "Уровни · " + c.title,
 		Subtitle: subtitle,
 		Back:     sectionPrefix + c.name,
 		Levels:   &LevelList{Section: c.name, Levels: list},
-	})
+	}
 }
 
 // selectLevel parses "hiragana:3" (or "phrases:2") and starts that level
