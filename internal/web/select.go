@@ -17,8 +17,10 @@ func (s *Session) handleSelect(dest string) bool {
 		// it both in "restore" and in the value); fall back to what an earlier
 		// "restore" action of this connection delivered (see DeliverAction).
 		want := strings.TrimSpace(s.restore)
-		if want == "" {
-			want = lastRestore
+		if v := strings.TrimSpace(dest); v != app.DestRestore {
+			// The frame itself may carry the persisted destination: the client
+			// sends it both as the "restore" handshake and as this value.
+			want = v
 		}
 		if s.resumeScreen(want) {
 			return true

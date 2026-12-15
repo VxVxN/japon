@@ -109,6 +109,17 @@ func (h *hub) evictResumeLocked(now time.Time) {
 	}
 }
 
+// forget drops a tab's remembered screen (used when the client persisted a
+// different destination than the cached one).
+func (h *hub) forget(tab string) {
+	if h == nil || tab == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.resume, tab)
+}
+
 func (h *hub) register(s *Session) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -284,12 +295,21 @@ func (s *Session) Serve() {
 	// All further rendering happens synchronously inside DeliverAction.
 	deadline := time.NewTimer(150 * time.Millisecond)
 	defer deadline.Stop()
-	for s.lastState == nil {
+	for {
+		s.mu.Lock()
+		rendered := s.lastState != nil || s.closed
+		s.mu.Unlock()
+		if rendered {
+			break
+		}
 		select {
 		case <-s.quit:
 			return
 		case <-deadline.C:
-			if s.lastState == nil {
+			s.mu.Lock()
+			still := s.lastState == nil && !s.closed
+			s.mu.Unlock()
+			if still {
 				s.sendState(s.menuState())
 			}
 		}
@@ -309,9 +329,18 @@ func (s *Session) resumeScreen(dest string) bool {
 	// fall back to rebuilding the screen from its persisted destination.
 	if e := s.hub.cached(s.tab); e != nil && resumableView(e.state.View) {
 		if dest == "" || e.dest == dest {
-			s.sendState(e.state)
+			// Mark the copy so sendState re-caches it under this session's
+			// lastDest (below), keeping subsequent reloads aligned.
+			shallow := *e.state
+			shallow.Resumed = true
+			s.lastDest = e.dest
+			s.sendState(&shallow)
 			return true
 		}
+		// The client remembers a different screen than the cache holds (e.g.
+		// it reloaded before the last push arrived). Drop the stale entry so
+		// the rebuilt view below is cached instead.
+		s.hub.forget(s.tab)
 	}
 	if r := s.restoreView(dest); r != nil {
 		s.sendState(r)
@@ -447,7 +476,13 @@ func (s *Session) sendState(st *State) bool {
 	}
 	st.Progress = s.progressInfo()
 	s.lastState = st
-	// Keep the screen around so a page reload in this tab can resume it.
+	// Keep the screen around so a page reload in this tab can resume it. A
+	// resumed cached state may still carry the previous session's progress
+	// counters; stamp the fresh ones and re-cache it under the destination
+	// being restored, so later reloads keep resuming this same screen.
+	if st.Resumed {
+		st.Resumed = false
+	}
 	if s.hub != nil && resumableView(st.View) {
 		s.hub.remember(s.tab, s.lastDest, st)
 	}

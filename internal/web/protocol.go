@@ -59,6 +59,10 @@ type State struct {
 	Dict       *WordList     `json:"dict,omitempty"`
 	Progress   *ProgressInfo `json:"progress,omitempty"`
 	Back       string        `json:"back,omitempty"` // select destination of the header back button
+	// Resumed marks a state sent to a reloading tab as its restored screen.
+	// It is internal bookkeeping (never serialized): sendState strips it
+	// before caching/sending.
+	Resumed bool `json:"-"`
 }
 
 // LevelCard is one exercise level of the kana level picker.

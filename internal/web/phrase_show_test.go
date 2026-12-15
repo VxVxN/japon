@@ -36,7 +36,7 @@ func (f *fakeConn) closeWrite() error       { return nil }
 func newTestSession(t *testing.T) (*Session, *fakeConn, *app.ProgressData) {
 	t.Helper()
 	f := &fakeConn{}
-	s := NewSession(f, nil)
+	s := NewSession(f, nil, "")
 	p := &app.ProgressData{}
 	s.app.LoadProgress = func() app.ProgressData { return *p }
 	s.app.SaveProgress = func(d app.ProgressData) error { *p = d; return nil }
