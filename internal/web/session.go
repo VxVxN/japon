@@ -19,12 +19,18 @@ import (
 // Server -> client: {"type":"state","state":{...}} | {"type":"closed"}.
 // Client -> server: {"type":"action","action":"select|answer|confirm","value":...}.
 type wsMessage struct {
-	Type    string          `json:"type"`
-	State   *State          `json:"state,omitempty"`
-	Action  string          `json:"action,omitempty"`
-	Value   string          `json:"value,omitempty"`
-	Restore string          `json:"restore,omitempty"` // client's persisted screen, sent with the "restore" action
-	Raw     json.RawMessage `json:"raw,omitempty"`     // typed payload (bool for confirm)
+	Type   string `json:"type"`
+	State  *State `json:"state,omitempty"`
+	Action string `json:"action,omitempty"`
+	Value  string `json:"value,omitempty"`
+	// Restore is the screen a reloading tab persisted (its last select
+	// destination). The client sends it twice: as the "restore" action of the
+	// first frame after connecting, and again as the value of the follow-up
+	// "select restore" — the read loop only forwards actions to the session,
+	// so the select path is what actually resumes the screen; the dedicated
+	// action type is kept for clarity and future use.
+	Restore string          `json:"restore,omitempty"`
+	Raw     json.RawMessage `json:"raw,omitempty"` // typed payload (bool for confirm)
 	Message string          `json:"message,omitempty"`
 }
 
@@ -269,17 +275,24 @@ func NewSession(c conn, h *hub, tab string) *Session {
 // screen it was on instead of dropping the user to the main menu. All further
 // rendering happens synchronously inside DeliverAction.
 func (s *Session) Serve() {
-	// Give the client a moment to deliver its first message: when it arrives
-	// before this snapshot, DeliverAction already rendered the restored
-	// screen and lastState is set. Otherwise (fresh tab, no stored screen)
-	// the main menu goes out as before.
-	select {
-	case <-s.quit:
-		return
-	case <-time.After(150 * time.Millisecond):
-	}
-	if s.lastState == nil {
-		s.sendState(s.menuState())
+	// Wait for the client's handshake instead of sending the menu right away:
+	// a reconnecting tab (page reload) opens with the "restore" action carrying
+	// its persisted destination, which resumes the screen it was on rather than
+	// dropping the user to the main menu. The wait is bounded so a client that
+	// never sends anything still gets the menu; after the deadline any restore
+	// that arrives late is handled through the select path in handleSelect.
+	// All further rendering happens synchronously inside DeliverAction.
+	deadline := time.NewTimer(150 * time.Millisecond)
+	defer deadline.Stop()
+	for s.lastState == nil {
+		select {
+		case <-s.quit:
+			return
+		case <-deadline.C:
+			if s.lastState == nil {
+				s.sendState(s.menuState())
+			}
+		}
 	}
 	<-s.quit
 }

@@ -28,4 +28,8 @@ const (
 	DestResetPhrases   = "reset-phrases"
 	DestResetDialogues = "reset-dialogues"
 	DestQuit           = "quit"
+	// DestRestore is sent by a reloading tab to ask the server to resume the
+	// screen the client was on (persisted in sessionStorage) instead of the
+	// main menu.
+	DestRestore = "restore"
 )

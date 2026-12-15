@@ -12,9 +12,16 @@ func (s *Session) handleSelect(dest string) bool {
 	s.lastDest = dest
 	switch {
 	case dest == app.DestRestore:
-		// The page reloaded and asks to go back to the screen it was on.
-		if r := s.restoreView(strings.TrimSpace(s.restore)); r != nil {
-			return s.sendState(r)
+		// The page reloaded and asks to go back to the screen it was on. Prefer
+		// the destination carried in this frame (the client persists it and puts
+		// it both in "restore" and in the value); fall back to what an earlier
+		// "restore" action of this connection delivered (see DeliverAction).
+		want := strings.TrimSpace(s.restore)
+		if want == "" {
+			want = lastRestore
+		}
+		if s.resumeScreen(want) {
+			return true
 		}
 		return s.sendState(s.menuState())
 	case strings.HasPrefix(dest, levelsPrefix):
@@ -131,11 +138,17 @@ func (s *Session) closeWithGoodbye() bool {
 // course, or the trainer that asks every symbol.
 func (s *Session) showSection(sc *scriptSpec) bool {
 	s.stopQuiz()
+	return s.sendState(s.sectionState(sc))
+}
+
+// sectionState builds the kana hub view model without sending it, so a
+// reloading tab can resume this screen (restoreView).
+func (s *Session) sectionState(sc *scriptSpec) *State {
 	title := "Учим хирагану"
 	if sc.name == "katakana" {
 		title = "Учим катакану"
 	}
-	return s.sendState(&State{
+	return &State{
 		View:     ViewMenu,
 		Title:    title,
 		Subtitle: "Таблица со звуками, уроки по рядам или тренажёр по всем символам",
@@ -145,5 +158,5 @@ func (s *Session) showSection(sc *scriptSpec) bool {
 			{ID: levelsPrefix + sc.name, Label: "Уроки", Hint: "Уровни по рядам гоудзюон", Icon: "pencil"},
 			{ID: drillPrefix + sc.name, Label: "Тренажёр", Hint: "Все символы вперемешку", Icon: "play"},
 		},
-	})
+	}
 }

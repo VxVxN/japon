@@ -185,7 +185,7 @@ func (s *Session) courseLevelsState(c *levelCourseSpec) *State {
 		Subtitle: subtitle,
 		Back:     sectionPrefix + c.name,
 		Levels:   &LevelList{Section: c.name, Levels: list},
-}
+	}
 }
 
 // selectLevel parses "hiragana:3" (or "phrases:2") and starts that level

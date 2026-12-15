@@ -14,13 +14,19 @@ import (
 // the sign and the reading that is its sound; the client speaks the sign.
 func (s *Session) showKanaTable(sc *scriptSpec) bool {
 	s.stopQuiz()
-	return s.sendState(&State{
+	return s.sendState(s.kanaTableState(sc))
+}
+
+// kanaTableState builds the chart view model without sending it, so a
+// reloading tab can resume this screen (restoreView).
+func (s *Session) kanaTableState(sc *scriptSpec) *State {
+	return &State{
 		View:     ViewTable,
 		Title:    "Таблица · " + sc.title,
 		Subtitle: "Нажмите на знак, чтобы услышать, как он звучит",
 		Back:     sectionPrefix + sc.name,
 		Chart:    kanaChart(sc),
-	})
+	}
 }
 
 // kanaChart builds the textbook grid (five vowel columns) for one script.
