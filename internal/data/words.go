@@ -2,6 +2,7 @@ package data
 
 import (
 	"sort"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -15,35 +16,66 @@ type DictWord struct {
 	Note        string
 }
 
-// WordNotes holds the usage explanations of the dictionary words that need
-// them: how the word is used, when it is said, what it literally means. The
-// keys must match entries of phraseVocab / texts of the phrase tables.
+// WordNotes holds the usage explanations of the set phrases of the phrase
+// tables: how the expression is used, when it is said, what it literally
+// means. A key may be a single dictionary word ("いただきます") or a whole
+// phrase as written in the phrase tables, punctuation included
+// ("みずとラーメン、ください。"). Phrase keys let a fixed expression carry its
+// own explanation even though segmentation splits it into ordinary words.
 var WordNotes = map[string]string{
+	// Single words of the dictionary.
 	"いただきます": "Произносят прямо перед началом трапезы — часто складывая ладони вместе и слегка кивая. Дословно она переводится как «смиренно принимаю».",
+	// Whole phrases of the tables: the key is the phrase text as written in
+	// the table, so a fixed expression carries its own explanation even
+	// though segmentation splits it into ordinary words.
+	"はじめまして。": "Говорят только при первой встрече, обычно с лёгким поклоном. Дословно — «впервые»; отвечают той же фразой.",
 }
 
-// noteFor returns the explanation of a word, or "" when it has none.
-func noteFor(text string) string { return WordNotes[text] }
+// noteFor returns the explanation of a word, or "" when it has none. Exact
+// table text wins over the bare (punctuation-free) form of the same stretch,
+// so a note attached to a whole phrase is not lost by trailing 。 or 、.
+func noteFor(text string) string {
+	if n := WordNotes[text]; n != "" {
+		return n
+	}
+	return WordNotes[stripPhraseBreaks(text)]
+}
 
-// PhraseNotes returns the explanations of the dictionary words that occur in
-// the phrase: the tokenizer segments the phrase, and every segmented word
-// that has an entry in WordNotes contributes its note. Notes come out in the
-// order the words appear in the phrase, duplicates removed. Phrases whose
-// tokenization breaks on an unknown stretch still yield the notes of the
-// words found before the gap.
+// stripPhraseBreaks removes the punctuation and whitespace of s, leaving the
+// bare word sequence used for the fallback lookup of noteFor.
+func stripPhraseBreaks(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if !isPhraseBreak(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// PhraseNotes returns the explanations attached to a phrase. Both levels are
+// consulted: first a note bound to the phrase itself (a whole-phrase key of
+// WordNotes), then the notes of the dictionary words the tokenizer finds in
+// it. Notes come out in the order the words appear in the phrase, duplicates
+// removed. Phrases whose tokenization breaks on an unknown stretch still
+// yield the notes of the words found before the gap, and the note of the
+// phrase as a whole.
 func PhraseNotes(phrase string) []string {
 	var out []string
 	seen := map[string]struct{}{}
-	for _, w := range TokenizeWords(phrase) {
-		n := noteFor(w)
+	add := func(n string) {
 		if n == "" {
-			continue
+			return
 		}
 		if _, ok := seen[n]; ok {
-			continue
+			return
 		}
 		seen[n] = struct{}{}
 		out = append(out, n)
+	}
+	add(noteFor(phrase))
+	for _, w := range TokenizeWords(phrase) {
+		add(noteFor(w))
 	}
 	return out
 }
