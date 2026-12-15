@@ -7,11 +7,23 @@ import (
 )
 
 // DictWord is one entry of the phrase dictionary: a word that occurs in the
-// phrase tables, with the gloss shown next to it.
+// phrase tables, with the gloss shown next to it. Note is an optional
+// cultural or usage explanation shown under the gloss (see WordNotes).
 type DictWord struct {
 	Text        string
 	Translation string
+	Note        string
 }
+
+// WordNotes holds the usage explanations of the dictionary words that need
+// them: how the word is used, when it is said, what it literally means. The
+// keys must match entries of phraseVocab / texts of the phrase tables.
+var WordNotes = map[string]string{
+	"いただきます": "Произносят прямо перед началом трапезы — часто складывая ладони вместе и слегка кивая. Дословно она переводится как «смиренно принимаю».",
+}
+
+// noteFor returns the explanation of a word, or "" when it has none.
+func noteFor(text string) string { return WordNotes[text] }
 
 // phraseVocab is the segmentation lexicon of the phrase tables. Longest-match
 // tokenization must consume every phrase using only these entries, so the
@@ -194,7 +206,7 @@ func PhraseDictionary() []DictWord {
 	sort.Strings(texts)
 	out := make([]DictWord, len(texts))
 	for i, text := range texts {
-		out[i] = DictWord{Text: text, Translation: gloss[text]}
+		out[i] = DictWord{Text: text, Translation: gloss[text], Note: noteFor(text)}
 	}
 	return out
 }

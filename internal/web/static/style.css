@@ -999,6 +999,13 @@ body {
   font-size: 14px;
   line-height: 1.35;
 }
+.dw-note {
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 1.4;
+  opacity: .85;
+  font-style: italic;
+}
 
 /* ---------- speak (TTS) button ---------- */
 

@@ -148,6 +148,7 @@ type WordList struct {
 type WordItem struct {
 	Text        string `json:"text"`
 	Translation string `json:"translation"`
+	Note        string `json:"note,omitempty"`  // optional usage explanation
 	Known       bool   `json:"known,omitempty"` // every phrase containing it is learned
 }
 
