@@ -134,54 +134,49 @@ func phraseLevelsFor(table map[string]string) []*PhraseLevel {
 		return out
 	}
 
-	// Lessons consume every topic slice by slice; a shorter tail is still one
-	// lesson. Tests are added after each pair of lessons exactly as the kana
-	// schedule does it for gojuon rows, and the last pair of a multi-pair
-	// topic is additionally closed by a consolidation over that topic. The
-	// pair boundaries never cross a topic border: when a topic ends in the
-	// middle of a pair, its leftover single lesson gets its own test right
-	// away and the next topic starts a fresh pair.
-	ci := 0 // index of the topic the current position belongs to
-	endOfCat := func(i int) bool { return ci+1 < len(catEnd) && i == catEnd[ci] }
-	for i := 0; i < len(keys); {
-		end := i + phraseLevelSize
-		if e := catEnd[ci]; end > e {
-			end = e
-		}
-		first := keys[i:end]
-		add(first, categoriesOf(first), false)
-		pairStart := i // first lesson of the pair currently being built
-		i = end
-		if i >= len(keys) {
-			// A leftover single lesson at the end of the catalog still
-			// deserves its test.
-			add(first, nil, true)
-			break
-		}
-		if endOfCat(i) {
-			// The topic ended on an odd lesson: test it alone before the
-			// next topic opens its own pair.
-			add(first, nil, true)
-			ci++
+	// Every topic is scheduled on its own, so a test never mixes topics and —
+	// crucially — a short topic (a handful of phrases, or even a single
+	// leftover one) still becomes a lesson of its own instead of being merged
+	// into the neighbouring topic's slice. Walking one flat key list across
+	// topic borders used to collapse such tails, leaving the picker with far
+	// fewer lessons than the catalog has topics and phrases.
+	for _, c := range cats {
+		group := byCat[c]
+		n := len(group)
+		if n == 0 {
 			continue
 		}
-		end = i + phraseLevelSize
-		if e := catEnd[ci]; end > e {
-			end = e
-		}
-		second := keys[i:end]
-		add(second, categoriesOf(second), false)
-		lastOfCat := endOfCat(end)
-		i = end
-		add(append(append([]string{}, first...), second...), nil, true)
-		if lastOfCat {
-			// Consolidation over the whole topic once it spans more than
-			// one pair of lessons (the pair-test above already covers a
-			// two-lesson topic).
-			if pairStart != keysStart[ci] {
-				add(keys[keysStart[ci]:i], nil, true)
+		i := 0
+		for i < n {
+			end := i + phraseLevelSize
+			if end > n {
+				end = n
 			}
-			ci++
+			first := group[i:end]
+			add(first, categoriesOf(first), false)
+			pairStart := i // first lesson of the pair currently being built
+			i = end
+			if i >= n {
+				// A leftover single lesson at the end of the topic still
+				// deserves its test.
+				add(first, nil, true)
+				break
+			}
+			end = i + phraseLevelSize
+			if end > n {
+				end = n
+			}
+			second := group[i:end]
+			add(second, categoriesOf(second), false)
+			lastOfTopic := end == n
+			i = end
+			add(append(append([]string{}, first...), second...), nil, true)
+			if lastOfTopic && pairStart != 0 {
+				// Consolidation over the whole topic once it spans more than
+				// one pair of lessons (the pair-test above already covers a
+				// two-lesson topic).
+				add(group[:i], nil, true)
+			}
 		}
 	}
 	// Closing test over every phrase of the catalog.
