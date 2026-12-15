@@ -7,7 +7,16 @@ import (
 )
 
 func (s *Session) handleSelect(dest string) bool {
+	// Remember where the user navigated so a page reload can resume this
+	// screen (the client persists it; see app.js / restoreState).
+	s.lastDest = dest
 	switch {
+	case dest == app.DestRestore:
+		// The page reloaded and asks to go back to the screen it was on.
+		if r := s.restoreView(strings.TrimSpace(s.restore)); r != nil {
+			return s.sendState(r)
+		}
+		return s.sendState(s.menuState())
 	case strings.HasPrefix(dest, levelsPrefix):
 		// The level map exists for the kana scripts and for the phrase course;
 		// withScript only knows the scripts, so phrases are routed separately.

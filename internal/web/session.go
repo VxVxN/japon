@@ -6,7 +6,9 @@ package web
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
+	"time"
 
 	"japan/internal/app"
 	"japan/internal/data"
@@ -21,7 +23,8 @@ type wsMessage struct {
 	State   *State          `json:"state,omitempty"`
 	Action  string          `json:"action,omitempty"`
 	Value   string          `json:"value,omitempty"`
-	Raw     json.RawMessage `json:"raw,omitempty"` // typed payload (bool for confirm)
+	Restore string          `json:"restore,omitempty"` // client's persisted screen, sent with the "restore" action
+	Raw     json.RawMessage `json:"raw,omitempty"`     // typed payload (bool for confirm)
 	Message string          `json:"message,omitempty"`
 }
 
@@ -34,15 +37,70 @@ type conn interface {
 }
 
 // hub tracks all live sessions so their goroutines can be released when the
-// server shuts down.
+// server shuts down. It also remembers the last screen of every browser tab
+// (keyed by the tab id the client keeps in sessionStorage) for a short while,
+// so reloading the page resumes that screen instead of the main menu.
 type hub struct {
 	mu       sync.Mutex
 	sessions map[*Session]struct{}
 	closed   bool
+	resume   map[string]resumeEntry
 }
 
+// resumeEntry is one cached screen: the exact view model the tab was shown
+// and the select destination that produced it (checked against what the
+// reloaded client persisted, so a stale pair never restores the wrong card).
+type resumeEntry struct {
+	state *State
+	dest  string
+	at    time.Time
+}
+
+// resumeTTL bounds how long a disconnected tab's screen can be restored.
+const resumeTTL = 30 * time.Minute
+
 func newHub() *hub {
-	return &hub{sessions: map[*Session]struct{}{}}
+	return &hub{sessions: map[*Session]struct{}{}, resume: map[string]resumeEntry{}}
+}
+
+// remember stores the last screen of a tab for a later reconnect.
+func (h *hub) remember(tab, dest string, st *State) {
+	if h == nil || tab == "" || st == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.resume == nil {
+		h.resume = map[string]resumeEntry{}
+	}
+	h.resume[tab] = resumeEntry{state: st, dest: dest, at: time.Now()}
+	h.evictResumeLocked(time.Now())
+}
+
+// cached returns the remembered screen of a tab, if it has not expired.
+func (h *hub) cached(tab string) *resumeEntry {
+	if h == nil || tab == "" {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e, ok := h.resume[tab]
+	if !ok {
+		return nil
+	}
+	if time.Since(e.at) > resumeTTL {
+		delete(h.resume, tab)
+		return nil
+	}
+	return &e
+}
+
+func (h *hub) evictResumeLocked(now time.Time) {
+	for k, e := range h.resume {
+		if now.Sub(e.at) > resumeTTL {
+			delete(h.resume, k)
+		}
+	}
 }
 
 func (h *hub) register(s *Session) {
@@ -96,6 +154,19 @@ type Session struct {
 	c   conn
 	hub *hub
 	app *app.App
+
+	// lastState is the most recent view model pushed to this tab.
+	lastState *State
+
+	// Navigation memory used to resume the screen the tab was on after a page
+	// reload. tab is the client's sessionStorage id; lastDest is the select
+	// destination that produced lastState; restore carries the destination the
+	// client persisted (sent in the first message of a reconnecting tab).
+	// lastDest/restore are touched only from DeliverAction (the websocket read
+	// loop), like the other action fields.
+	tab      string
+	lastDest string
+	restore  string
 
 	quit      chan struct{}
 	closeOnce sync.Once
@@ -154,10 +225,13 @@ type Session struct {
 
 // NewSession wires an app.App around the given connection. It is separated
 // from the HTTP handler so tests can create sessions over a fake transport.
-func NewSession(c conn, h *hub) *Session {
+// tab identifies the browser tab (a reload keeps it, a new tab does not) and
+// lets the hub restore the tab's last screen after a reconnect.
+func NewSession(c conn, h *hub, tab string) *Session {
 	s := &Session{
-		c:    c,
-		hub:  h,
+		c:   c,
+		hub: h,
+		tab: tab,
 		quit: make(chan struct{}),
 	}
 
@@ -189,11 +263,113 @@ func NewSession(c conn, h *hub) *Session {
 	return s
 }
 
-// Serve sends the initial menu state and then waits until the session is
-// closed. All further rendering happens synchronously inside DeliverAction.
+// Serve sends the initial screen and then waits until the session is closed.
+// Normally that is the main menu; a reconnecting tab (page reload) opens with
+// the "restore" action carrying its persisted destination, which resumes the
+// screen it was on instead of dropping the user to the main menu. All further
+// rendering happens synchronously inside DeliverAction.
 func (s *Session) Serve() {
-	s.sendState(s.menuState())
+	// Give the client a moment to deliver its first message: when it arrives
+	// before this snapshot, DeliverAction already rendered the restored
+	// screen and lastState is set. Otherwise (fresh tab, no stored screen)
+	// the main menu goes out as before.
+	select {
+	case <-s.quit:
+		return
+	case <-time.After(150 * time.Millisecond):
+	}
+	if s.lastState == nil {
+		s.sendState(s.menuState())
+	}
 	<-s.quit
+}
+
+// resumeScreen reopens the screen the tab was on before the page reload. The
+// preferred source is the exact view model the previous session pushed (kept
+// in the hub keyed by the browser's tab id); when the server restarted or the
+// entry expired, the destination the client persisted in localStorage is
+// rebuilt from scratch (restoreView). Returns false when nothing can be
+// resumed — the caller then shows the main menu.
+func (s *Session) resumeScreen(dest string) bool {
+	dest = strings.TrimSpace(dest)
+	// Prefer the exact view model the previous session pushed for this tab;
+	// fall back to rebuilding the screen from its persisted destination.
+	if e := s.hub.cached(s.tab); e != nil && resumableView(e.state.View) {
+		if dest == "" || e.dest == dest {
+			s.sendState(e.state)
+			return true
+		}
+	}
+	if r := s.restoreView(dest); r != nil {
+		s.sendState(r)
+		return true
+	}
+	return false
+}
+
+// resumableView reports whether a rendered view survives a reload. Screens
+// built around an in-flight interaction (an open quiz question, the study
+// deck, a reset confirmation) are deliberately not resumed: their prompts
+// belong to the old session and would render a card with no live state
+// behind it.
+func resumableView(view string) bool {
+	switch view {
+	case ViewMenu, ViewLevels, ViewTable, ViewPhraseList, ViewDialogues, ViewDict:
+		return true
+	}
+	return false
+}
+
+// restoreView rebuilds a static screen from its persisted select destination
+// ("section:hiragana", "levels:phrases", "table:katakana", …). It mirrors the
+// handlers in select.go but returns the state instead of sending it, so both
+// the cached-state miss and a plain reopen share one code path. Unknown or
+// interactive destinations yield nil.
+func (s *Session) restoreView(dest string) *State {
+	switch {
+	case dest == app.DestMainMenu:
+		return s.menuState()
+	case strings.HasPrefix(dest, levelsPrefix):
+		name := strings.TrimPrefix(dest, levelsPrefix)
+		if name == "phrases" {
+			return s.courseLevelsState(s.phraseCourse())
+		}
+		var sc *scriptSpec
+		switch name {
+		case "hiragana":
+			sc = &s.hiraScr
+		case "katakana":
+			sc = &s.kataScr
+		default:
+			return nil
+		}
+		return s.courseLevelsState(course(sc))
+	case dest == phraseSection:
+		return s.phraseSectionState()
+	case strings.HasPrefix(dest, sectionPrefix):
+		switch strings.TrimPrefix(dest, sectionPrefix) {
+		case "hiragana":
+			return s.sectionState(&s.hiraScr)
+		case "katakana":
+			return s.sectionState(&s.kataScr)
+		}
+		return nil
+	case strings.HasPrefix(dest, tablePrefix):
+		switch strings.TrimPrefix(dest, tablePrefix) {
+		case "hiragana":
+			return s.kanaTableState(&s.hiraScr)
+		case "katakana":
+			return s.kanaTableState(&s.kataScr)
+		}
+		return nil
+	case dest == listPrefix+"phrases":
+		return s.phraseListState()
+	case dest == dialogPrefix+"phrases":
+		return s.dialoguesState()
+	case dest == dictPrefix+"phrases":
+		return s.dictState()
+	}
+	return nil
 }
 
 // Close terminates the session and closes the transport. Safe to call twice.
@@ -225,6 +401,13 @@ func (s *Session) DeliverAction(m wsMessage) bool {
 	if s.IsClosed() {
 		return false
 	}
+	// Reconnect handshake: a reloading tab sends its persisted destination
+	// before any other action. Resume that screen instead of the main menu.
+	if m.Type == "restore" {
+		s.restore = strings.TrimSpace(m.Restore)
+		s.resumeScreen(s.restore)
+		return true
+	}
 	a, ok := decodeAction(m)
 	if !ok {
 		return true
@@ -250,6 +433,11 @@ func (s *Session) sendState(st *State) bool {
 		return false
 	}
 	st.Progress = s.progressInfo()
+	s.lastState = st
+	// Keep the screen around so a page reload in this tab can resume it.
+	if s.hub != nil && resumableView(st.View) {
+		s.hub.remember(s.tab, s.lastDest, st)
+	}
 	return s.c.send(wsMessage{Type: "state", State: st}) == nil
 }
 
