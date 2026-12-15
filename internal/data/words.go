@@ -107,6 +107,10 @@ func TokenizeWords(phrase string) []string {
 // tokenization must consume every phrase using only these entries, so the
 // dictionary stays exactly the unique words of the phrases.
 var phraseVocab = []DictWord{
+	// くて is not a standalone word: it is the conjunctive form of an い-
+	// adjective (おおきい → おおきくて). The lexicon stores it under its bare
+	// stem, so only AdjectiveStems below can produce it; see TokenizePhrase.
+	{Text: "く", Translation: "「и» между прилагательными (форма на くて)"},
 	{Text: "はじめまして", Translation: "Приятно познакомиться."},
 	{Text: "こんにちは", Translation: "Привет."},
 	{Text: "こんばんは", Translation: "Добрый вечер."},
@@ -195,10 +199,27 @@ var phraseVocab = []DictWord{
 	{Text: "こうえん", Translation: "парк"},
 }
 
+// AdjectiveStems are the い-adjectives of the phrase tables whose くて form
+// (おおきい → おおきくて «большой и …») occurs in a catalog phrase. くて is not
+// a word on its own — it is an inflected form — so the lexicon keeps only the
+// bare stem く under it, and TokenizePhrase expands every entry listed here
+// into that stem. The dictionary therefore shows one learnable piece («the
+// linking form of an adjective») instead of a fake per-adjective entry.
+var AdjectiveStems = []string{"おおきい"}
+
 // vocabLongestFirst returns the lexicon ordered so a longer word wins over a
-// word that is its prefix (かばん before か).
+// word that is its prefix (かばん before か). AdjectiveStems are expanded into
+// their bare く stem (see the note on phraseVocab) so the tokenizer can spend
+// an adjective's くて form on dictionary words.
 func vocabLongestFirst() []DictWord {
 	out := append([]DictWord(nil), phraseVocab...)
+	for _, adj := range AdjectiveStems {
+		stem := strings.TrimSuffix(adj, "い") + "く"
+		if hasText(out, stem) {
+			continue
+		}
+		out = append(out, DictWord{Text: stem})
+	}
 	sort.Slice(out, func(i, j int) bool {
 		li, lj := utf8.RuneCountInString(out[i].Text), utf8.RuneCountInString(out[j].Text)
 		if li != lj {
@@ -207,6 +228,16 @@ func vocabLongestFirst() []DictWord {
 		return out[i].Text < out[j].Text
 	})
 	return out
+}
+
+// hasText reports whether the lexicon already holds an entry with this word.
+func hasText(entries []DictWord, text string) bool {
+	for _, e := range entries {
+		if e.Text == text {
+			return true
+		}
+	}
+	return false
 }
 
 // isPhraseBreak reports punctuation and whitespace that separate words but
