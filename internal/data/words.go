@@ -74,8 +74,24 @@ func PhraseNotes(phrase string) []string {
 		out = append(out, n)
 	}
 	add(noteFor(phrase))
-	for _, w := range TokenizeWords(phrase) {
-		add(noteFor(w))
+	// TokenizePhrase stops at the first stretch it cannot cover, which would
+	// silently drop the notes of every word behind such a gap. Resuming after
+	// the uncovered rune keeps the lookup robust: a note can never go missing
+	// because one stray character broke the segmentation of the phrase.
+	rs := []rune(phrase)
+	for len(rs) > 0 {
+		words, uncovered := TokenizePhrase(string(rs))
+		for _, w := range words {
+			add(noteFor(w))
+		}
+		if uncovered == "" {
+			break
+		}
+		skip := len(rs) - utf8.RuneCountInString(uncovered) + 1
+		if skip > len(rs) {
+			break
+		}
+		rs = rs[skip:]
 	}
 	return out
 }
