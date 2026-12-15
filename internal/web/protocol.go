@@ -287,6 +287,8 @@ type ProgressInfo struct {
 	PhrasesTotal   int `json:"phrasesTotal"`
 	DialoguesKnown int `json:"dialoguesKnown"`
 	DialoguesTotal int `json:"dialoguesTotal"`
+	GrammarRead    int `json:"grammarRead"`
+	GrammarTotal   int `json:"grammarTotal"`
 }
 
 // action is one decoded browser action.

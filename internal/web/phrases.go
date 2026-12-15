@@ -35,6 +35,7 @@ func (s *Session) phraseSectionState() *State {
 			{ID: listPrefix + "phrases", Label: "Список фраз", Hint: "Перевод и озвучка по нажатию", Icon: "book"},
 			{ID: dialogPrefix + "phrases", Label: "Диалоги", Hint: dialogueCountLabel(len(data.Dialogues())), Icon: "chat"},
 			{ID: dictPrefix + "phrases", Label: "Словарь", Hint: wordCountLabel(len(data.PhraseDictionary())), Icon: "dict"},
+			{ID: grammarPrefix + "phrases", Label: "Грамматика", Hint: grammarCountLabel(len(data.GrammarTopics())), Icon: "grammar"},
 		},
 	}
 }

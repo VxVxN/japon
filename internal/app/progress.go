@@ -103,6 +103,8 @@ func (p *ProgressData) Clear(area string) {
 		p.CompletedLevelsPhrases = nil
 	case "dialogues":
 		p.KnownDialogues = nil
+	case "grammar":
+		p.ReadTopics = nil
 	}
 }
 
