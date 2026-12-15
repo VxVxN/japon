@@ -36,6 +36,7 @@ const (
 	ViewPhraseList = "phrase-list" // every phrase, opened for translation and speech
 	ViewDict       = "dict"        // unique words collected from the phrases
 	ViewDialogues  = "dialogues"   // short scenes built from the phrase catalog
+	ViewGrammar    = "grammar"     // theory topics of the phrase section
 )
 
 // State is the full snapshot of the session shown in the browser. Every
@@ -57,6 +58,7 @@ type State struct {
 	PhraseList *PhraseList   `json:"phraseList,omitempty"`
 	Dialogues  *DialogueList `json:"dialogues,omitempty"`
 	Dict       *WordList     `json:"dict,omitempty"`
+	Grammar    *GrammarList  `json:"grammar,omitempty"` // theory topics of the phrase section
 	Progress   *ProgressInfo `json:"progress,omitempty"`
 	Back       string        `json:"back,omitempty"` // select destination of the header back button
 	// Resumed marks a state sent to a reloading tab as its restored screen.
@@ -155,6 +157,43 @@ type WordItem struct {
 	Translation string `json:"translation"`
 	Note        string `json:"note,omitempty"`  // optional usage explanation
 	Known       bool   `json:"known,omitempty"` // every phrase containing it is learned
+}
+
+// GrammarList is the theory section of the phrase hub: one card per topic.
+type GrammarList struct {
+	Topics []GrammarCard `json:"topics"`
+	Total  int           `json:"total"` // how many topics the section has
+	Read   int           `json:"read"`  // how many of them were opened already
+}
+
+// GrammarCard is one topic rendered as an expandable lesson. Open tells the
+// client to draw the card unfolded (the user is reading it right now); Read
+// marks a topic that was opened before.
+type GrammarCard struct {
+	ID       string             `json:"id"`
+	Title    string             `json:"title"`
+	Subtitle string             `json:"subtitle,omitempty"`
+	Summary  string             `json:"summary,omitempty"`
+	Points   []GrammarSection   `json:"points,omitempty"`
+	Examples []GrammarExampleVM `json:"examples,omitempty"`
+	Tip      string             `json:"tip,omitempty"`
+	Read     bool               `json:"read,omitempty"`
+	Open     bool               `json:"open,omitempty"`
+}
+
+// GrammarSection is one heading of a topic with its explanation lines.
+type GrammarSection struct {
+	Heading string   `json:"heading"`
+	Lines   []string `json:"lines"`
+}
+
+// GrammarExampleVM is one demonstration sentence of a topic. Its translation
+// comes from the phrase tables when the example is itself a catalog phrase, so
+// the gloss always matches the trainer (see grammarTranslation).
+type GrammarExampleVM struct {
+	Text        string `json:"text"`
+	Translation string `json:"translation"`
+	Note        string `json:"note,omitempty"`
 }
 
 // MenuItem is one card of a menu (the main menu or a section menu).
