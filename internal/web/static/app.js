@@ -182,6 +182,7 @@
       case "phrase-list": renderPhraseList(root, state); break;
       case "dialogues":   renderDialogues(root, state); break;
       case "dict":        renderDict(root, state); break;
+      case "grammar":     renderGrammar(root, state); break;
       default:       root.appendChild(el("p", "loading", "Неизвестный экран."));
     }
   }
@@ -805,6 +806,109 @@
       case 4: return "слова";
       default: return "слов";
     }
+  }
+
+  // ---------- grammar (theory cards) ----------
+
+  // renderGrammar draws the lessons of the phrase hub's grammar section: one
+  // expandable card per topic. A folded card shows only its title and summary;
+  // opening it sends "grammar-read:<id>" so the server marks the topic read and
+  // redraws the list unfolded. After the round trip the same card must stay
+  // open across later redraws too, which is what openGrammar tracks (the same
+  // trick as openDialogues).
+  var openGrammar = {};
+
+  function ruTopics(n) {
+    var n100 = n % 100;
+    if (n100 >= 11 && n100 <= 14) return "тем";
+    switch (n % 10) {
+      case 1: return "тема";
+      case 2:
+      case 3:
+      case 4: return "темы";
+      default: return "тем";
+    }
+  }
+
+  function renderGrammar(root, state) {
+    var gram = state.grammar;
+    if (!gram) return;
+    if (state.subtitle) root.appendChild(el("p", "menu-subtitle", state.subtitle));
+
+    var head = el("div", "grammar-head");
+    head.appendChild(el("span", "grammar-count", (gram.total || 0) + " " + ruTopics(gram.total || 0)));
+    head.appendChild(el("span", "grammar-read", "прочитано: " + (gram.read || 0)));
+    root.appendChild(head);
+
+    (gram.topics || []).forEach(function (topic) {
+      var wasOpen = !!openGrammar[topic.id];
+      var sec = el("details", "grammar-card" + (topic.read ? " read" : "") + (wasOpen || topic.open ? " opened" : ""));
+      if (topic.open) openGrammar[topic.id] = true;
+      var headRow = el("summary", "gc-head");
+      var titles = el("span", "gc-head-text");
+      titles.appendChild(el("span", "gc-title", topic.title || "Тема"));
+      if (topic.subtitle) titles.appendChild(el("span", "gc-subtitle", topic.subtitle));
+      headRow.appendChild(titles);
+      var side = el("span", "gc-head-side");
+      if (topic.read) side.appendChild(icon("check", "gc-done"));
+      side.appendChild(icon("chevR", "gc-chev"));
+      headRow.appendChild(side);
+      sec.appendChild(headRow);
+
+      if (topic.summary) sec.appendChild(el("p", "gc-summary", topic.summary));
+
+      var body = el("div", "gc-body");
+      (topic.points || []).forEach(function (point) {
+        var blk = el("div", "gc-point");
+        if (point.heading) blk.appendChild(el("h4", "gc-h", point.heading));
+        (point.lines || []).forEach(function (line) {
+          blk.appendChild(el("p", "gc-line", line));
+        });
+        body.appendChild(blk);
+      });
+
+      if ((topic.examples || []).length > 0) {
+        var exBox = el("div", "gc-examples");
+        exBox.appendChild(el("h4", "gc-h", "Примеры"));
+        topic.examples.forEach(function (ex) {
+          var row = el("button", "gc-example");
+          row.type = "button";
+          row.setAttribute("aria-expanded", "false");
+          var main = el("div", "pr-main");
+          main.appendChild(el("span", "pr-jp", ex.text));
+          main.appendChild(icon("volume", "tiny"));
+          row.appendChild(main);
+          row.addEventListener("click", function () {
+            if (!row.classList.contains("open")) {
+              row.classList.add("open");
+              row.setAttribute("aria-expanded", "true");
+              var tr = el("div", "pr-tr");
+              tr.appendChild(el("b", null, "Перевод: "));
+              tr.appendChild(document.createTextNode(ex.translation || ""));
+              if (ex.note) tr.appendChild(el("div", "phrase-note", ex.note));
+              row.appendChild(tr);
+            }
+            if (!speakJapanese(ex.text)) showSpeakHint(row);
+          });
+          exBox.appendChild(row);
+        });
+        body.appendChild(exBox);
+      }
+
+      if (topic.tip) {
+        body.appendChild(el("p", "gc-tip", topic.tip));
+      }
+      sec.appendChild(body);
+
+      sec.addEventListener("toggle", function () {
+        openGrammar[topic.id] = sec.open;
+        if (sec.open && !topic.read) {
+          sendAction("select", "grammar-read:" + topic.id);
+        }
+      });
+      if (wasOpen || topic.open) sec.open = true;
+      root.appendChild(sec);
+    });
   }
 
   function renderStats(root, stats) {

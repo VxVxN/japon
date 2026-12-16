@@ -43,6 +43,46 @@ func TestPhraseDictionaryCoversEveryPhrase(t *testing.T) {
 	}
 }
 
+// TestCuteTokenization pins the cute-form segmentation: くて is not a word, so
+// the tokenizer must consume おおきくて as one generated token (never the bare
+// く of «туфли»), cover everything after it, and give the token a gloss in the
+// dictionary.
+func TestCuteTokenization(t *testing.T) {
+	words, uncovered := TokenizePhrase("みせはおおきくておいしいです。")
+	if uncovered != "" {
+		t.Fatalf("tokenization left %q uncovered", uncovered)
+	}
+	want := []string{"みせ", "は", "おおきくて", "おいしい", "です"}
+	if strings.Join(words, "|") != strings.Join(want, "|") {
+		t.Errorf("TokenizePhrase = %v, want %v", words, want)
+	}
+	for _, w := range words {
+		if w == "く" {
+			t.Error("the bare く must never be produced: it would strand て afterward")
+		}
+	}
+	if hasText(phraseVocab, "く") || hasText(phraseVocab, "おおきくて") {
+		t.Error("the cute form and the bare く must stay out of the static phraseVocab")
+	}
+	found := false
+	for _, e := range vocabLongestFirst() {
+		if e.Text == "おおきくて" {
+			found = true
+			if e.Translation == "" {
+				t.Error("generated cute token must carry the cuteGloss translation")
+			}
+		}
+	}
+	if !found {
+		t.Error("vocabLongestFirst must expand AdjectiveStems into their くて form")
+	}
+	for _, e := range PhraseDictionary() {
+		if e.Text == "おおきくて" && e.Translation == "" {
+			t.Error("dictionary entry おおきくて has no translation")
+		}
+	}
+}
+
 func TestPhraseNotesCarryWordNotes(t *testing.T) {
 	note := WordNotes["\u3044\u305f\u3060\u304d\u307e\u3059"]
 	if note == "" {
