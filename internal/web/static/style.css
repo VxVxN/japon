@@ -309,6 +309,7 @@ body {
 
 /* icon accents per destination */
 .ic-book   { color: var(--info); }
+.ic-grammar { color: var(--info); }
 .ic-chat   { color: var(--violet); }
 .ic-pencil { color: var(--gold); }
 .ic-kata   { color: var(--violet); }
@@ -1016,6 +1017,125 @@ body {
   font-size: 13px;
   line-height: 1.45;
   font-style: italic;
+}
+
+/* ---------- grammar (theory cards) ---------- */
+
+.grammar-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.grammar-count {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--info);
+}
+.grammar-read { font-size: 12.5px; color: var(--dim); }
+
+.grammar-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.grammar-card.opened,
+.grammar-card[open] {
+  border-color: rgba(122, 184, 255, .35);
+  background: rgba(122, 184, 255, .05);
+}
+.grammar-card.read { border-color: rgba(87, 217, 163, .35); }
+
+.gc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.gc-head::-webkit-details-marker { display: none; }
+.gc-head:hover { background: rgba(255, 255, 255, .04); }
+.gc-head-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gc-title {
+  font-family: "Noto Serif JP", serif;
+  font-size: 17px;
+  font-weight: 700;
+}
+.gc-subtitle { font-size: 12.5px; color: var(--dim); }
+.gc-head-side { display: flex; align-items: center; gap: 8px; flex: none; }
+.gc-done { width: 16px; height: 16px; color: var(--ok); }
+.gc-chev {
+  width: 16px;
+  height: 16px;
+  color: var(--dim);
+  transition: transform .2s;
+}
+.grammar-card[open] .gc-chev { transform: rotate(90deg); color: var(--info); }
+
+.gc-summary {
+  margin: 0;
+  padding: 0 16px 14px;
+  color: var(--dim);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.gc-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+.gc-point { display: flex; flex-direction: column; gap: 6px; }
+.gc-h {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--gold);
+}
+.gc-line {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.gc-examples { display: flex; flex-direction: column; gap: 8px; }
+.gc-example {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+}
+.gc-example:hover { border-color: var(--line-strong); background: rgba(255, 255, 255, .07); }
+.gc-example.open { border-color: rgba(122, 184, 255, .45); }
+.gc-example .pr-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gc-example .pr-jp {
+  font-family: "Noto Serif JP", serif;
+  font-size: 16px;
+  font-weight: 700;
+}
+.gc-example .icon { color: var(--dim); flex: none; width: 16px; height: 16px; }
+.gc-example.open .icon { color: var(--info); }
+.gc-example .pr-tr { margin-top: 8px; font-size: 13.5px; line-height: 1.5; color: var(--dim); }
+.gc-example .pr-tr b { color: var(--info); }
+.gc-example.speak-warn { border-color: var(--warn); }
+
+.gc-tip {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--gold);
+  background: rgba(255, 209, 102, .07);
+  border-radius: 0 10px 10px 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 /* ---------- speak (TTS) button ---------- */

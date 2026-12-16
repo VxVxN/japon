@@ -303,10 +303,12 @@ func PhraseWords(phrase string) []string {
 
 // PhraseDictionary returns every unique word that occurs in the phrase
 // tables, sorted. A word is included only when tokenization of some phrase
-// actually produces it.
+// actually produces it. The glosses come from vocabLongestFirst rather than
+// the raw phraseVocab: the generated cute tokens live only there, and a
+// dictionary entry without a translation would otherwise slip through.
 func PhraseDictionary() []DictWord {
 	gloss := make(map[string]string, len(phraseVocab))
-	for _, e := range phraseVocab {
+	for _, e := range vocabLongestFirst() {
 		gloss[e.Text] = e.Translation
 	}
 	seen := map[string]struct{}{}
